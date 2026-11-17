@@ -59,7 +59,7 @@ class ContractModeTests(unittest.TestCase):
             SA: cards('V_PIQUE', 'A_PIQUE', 'A_COEUR', '10_COEUR', 'A_TREFLE', '10_TREFLE', 'A_CARREAU', '10_CARREAU'),
             TA: cards('V_PIQUE', 'V_COEUR', 'V_TREFLE', 'R_CARREAU', 'D_CARREAU', '7_CARREAU', '8_TREFLE', '7_COEUR'),
         }
-        for version in range(1, 5):
+        for version in range(1, 6):
             for mode, hand in openings.items():
                 bot = create_bot('brooklyn_v' + str(version), 0)
                 state = BiddingState(dealer=3)
@@ -101,6 +101,46 @@ class ContractModeTests(unittest.TestCase):
                 fresh = BiddingState(dealer=3)
                 only_mode = [a for a in fresh.legal_actions() if a.type is not ActionType.ENCHERE or a.suit is mode]
                 self.assertEqual(bot.choose_bid(certain, fresh, only_mode), BidAction.capot(mode))
+
+        # V5 TA needs playing material before belote can raise the amount.
+        # Two jacks may open 80 with a 9/control, but the reported weak hand
+        # cannot use an isolated belote to manufacture a 90 opening.
+        for codes, expected in (
+            (('V_PIQUE', 'D_COEUR', '7_COEUR', 'R_TREFLE', 'D_TREFLE',
+              'V_CARREAU', 'A_CARREAU', '8_CARREAU'), BidAction.passe()),
+            (('V_PIQUE', 'D_COEUR', '9_COEUR', 'R_TREFLE', 'D_TREFLE',
+              'V_CARREAU', 'A_CARREAU', '8_CARREAU'), BidAction.enchere(80, TA)),
+            (('V_PIQUE', 'D_COEUR', '7_COEUR', 'R_TREFLE', 'D_TREFLE',
+              'V_CARREAU', '9_CARREAU', '8_CARREAU'), BidAction.enchere(80, TA)),
+            (('V_PIQUE', 'V_CARREAU', '9_CARREAU', 'A_CARREAU',
+              '8_CARREAU', '7_COEUR', '7_TREFLE', '8_TREFLE'), BidAction.enchere(80, TA)),
+            (('V_PIQUE', 'V_CARREAU', '9_CARREAU', 'A_CARREAU',
+              'R_TREFLE', 'D_TREFLE', '7_COEUR', '8_COEUR'), BidAction.enchere(100, TA)),
+            (('V_PIQUE', 'V_COEUR', 'V_TREFLE', 'R_CARREAU',
+              'D_CARREAU', '7_CARREAU', '8_TREFLE', '7_COEUR'), BidAction.enchere(100, TA)),
+        ):
+            with self.subTest(ta_hand=codes):
+                hand = cards(*codes)
+                state = BiddingState(dealer=3)
+                legal = [a for a in state.legal_actions() if a.type is not ActionType.ENCHERE or a.suit is TA]
+                bot = create_bot('brooklyn_v5', 0)
+                self.assertEqual(bot.choose_bid(hand, state, legal), expected)
+                self.assertEqual(bot.choose_bid(hand, state, legal), expected)
+                if expected.type is ActionType.ENCHERE:
+                    state.apply(expected)
+                    state.apply(BidAction.enchere(expected.points + 10, TA))
+                    state.apply(BidAction.passe())
+                    state.apply(BidAction.passe())
+                    legal = [a for a in state.legal_actions() if a.type is not ActionType.ENCHERE or a.suit is TA]
+                    self.assertEqual(bot.choose_bid(hand, state, legal), BidAction.passe())
+        reported = cards('V_PIQUE', 'D_COEUR', '7_COEUR', 'R_TREFLE', 'D_TREFLE',
+                         'V_CARREAU', 'A_CARREAU', '8_CARREAU')
+        state = BiddingState(dealer=3)
+        self.assertEqual(create_bot('brooklyn_v5', 0).choose_bid(reported, state, state.legal_actions()),
+                         BidAction.passe())
+        for version in range(1, 5):
+            self.assertEqual(create_bot('brooklyn_v' + str(version), 0).choose_bid(
+                reported, state, state.legal_actions()), BidAction.enchere(90, TA))
 
         # SA selection and partnership: refuse the reported exposed hand,
         # retain regular protected honours and exceptional irregular games.

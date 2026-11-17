@@ -3,10 +3,27 @@
 from ..bidding import ActionType
 from ..cards import Card, ContractMode, Rank, Suit
 from ..trick import partner_of, team_of, trick_winner
+from .brooklyn_modes import mode_value
 from .brooklyn_v4 import BrooklynBotV4
 
 
 class BrooklynBotV5(BrooklynBotV4):
+    def _mode_opening(self, hand, mode, *, on_lead=False):
+        ceiling = super()._mode_opening(hand, mode, on_lead=on_lead)
+        if mode is not ContractMode.TOUT_ATOUT or not ceiling:
+            return ceiling
+        value, controls = mode_value(hand, mode, on_lead=on_lead)
+        belotes = sum({Rank.ROI, Rank.DAME} <= {c.rank for c in hand if c.suit == suit}
+                      for suit in Suit)
+        playing_value = round(value - 20 * belotes, 2)
+        # Belote scores points, but cannot replace the tricks needed to open.
+        if controls < 3 and playing_value < 30:
+            return 0
+        jacks = sum(c.rank == Rank.VALET for c in hand)
+        if jacks < 3 and controls < 4:
+            return min(ceiling, 80)
+        return ceiling
+
     def _draw_trump(self, hand, trick, legal):
         if (self.is_attacking and self._trump_led
                 and sum(c.suit == trick.atout for c in hand) == 1

@@ -348,6 +348,14 @@ Toute modification de ce jeu partagé exige de refaire le benchmark v1 aussi :
 les anciens résultats restent attachés à leur révision, pas à un nom de bot.
 Brooklyn v5 (`brooklyn_v5`) reprend les ouvertures et le socle de v4, avec
 les priorités de partenaire suivantes (le jeu de v4 reste inchangé) :
+- À l'ouverture ou au changement vers TA, la belote ne suffit plus à
+  qualifier une main pauvre : exiger au moins trois cartes immédiatement
+  maîtresses OU 30 points estimés au jeu, hors bonus de belote, en plus des
+  conditions historiques. Sans trois valets ni quatre cartes immédiatement
+  maîtresses, plafonner à 80 TA. J♠, D–7♥, R–D♣, J–A–8♦ passe ; remplacer
+  le 7♥ par le 9♥ ou l'as♦ par le 9♦ permet 80, pas 90/100. Garder les
+  séquences fortes comme exception au simple compte de valets. Ne relever
+  aucune ancienne estimation. Soutien TA, SA et jeu de carte inchangés.
 - À l'entame en attaque, après un tour d'atout, garder le dernier atout si
   une couleur annexe est jouable et qu'au plus deux atouts restent possibles
   chez les adversaires, même si le partenaire a annoncé cette couleur en
