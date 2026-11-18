@@ -282,6 +282,11 @@ passes. Replacing heart 7 with 9 changes 100 to 80; replacing diamond A with
 9 changes 90 to 80. A good two-jack J-9-A sequence may still qualify: jack
 count alone is not an opening rule. Three bare jacks retain their old 80;
 this correction does not automatically promote them to 90.
+The second reported hand J-9 spades / A-K-Q-7 hearts / 8 clubs / 7 diamonds
+also passes: only 22 estimated playing points plus 20 belote previously
+produced 90 TA. The two immediate masters are both spades. Existing journeys
+check both reported hands with all contracts available, including the old
+V1/V2/V3/V4 choices, without changing suited-opening requirements.
 
 Exploratory conditional-hand check, 17 November 2026: 200 uniform unseen
 distributions per hand, seeds 917000–917199; seat 0 holds the specified hand,

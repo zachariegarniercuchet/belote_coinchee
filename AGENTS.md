@@ -356,6 +356,9 @@ les priorités de partenaire suivantes (le jeu de v4 reste inchangé) :
   le 7♥ par le 9♥ ou l'as♦ par le 9♦ permet 80, pas 90/100. Garder les
   séquences fortes comme exception au simple compte de valets. Ne relever
   aucune ancienne estimation. Soutien TA, SA et jeu de carte inchangés.
+  J–9♠, A–R–D–7♥, 8♣, 7♦ passe également : ses deux cartes immédiatement
+  maîtresses sont dans une seule couleur et ne suffisent pas avec la belote
+  à qualifier ses 22 points estimés au jeu.
 - À l'entame en attaque, après un tour d'atout, garder le dernier atout si
   une couleur annexe est jouable et qu'au plus deux atouts restent possibles
   chez les adversaires, même si le partenaire a annoncé cette couleur en

@@ -108,6 +108,8 @@ class ContractModeTests(unittest.TestCase):
         for codes, expected in (
             (('V_PIQUE', 'D_COEUR', '7_COEUR', 'R_TREFLE', 'D_TREFLE',
               'V_CARREAU', 'A_CARREAU', '8_CARREAU'), BidAction.passe()),
+            (('V_PIQUE', '9_PIQUE', 'A_COEUR', 'R_COEUR', 'D_COEUR',
+              '7_COEUR', '8_TREFLE', '7_CARREAU'), BidAction.passe()),
             (('V_PIQUE', 'D_COEUR', '9_COEUR', 'R_TREFLE', 'D_TREFLE',
               'V_CARREAU', 'A_CARREAU', '8_CARREAU'), BidAction.enchere(80, TA)),
             (('V_PIQUE', 'D_COEUR', '7_COEUR', 'R_TREFLE', 'D_TREFLE',
@@ -133,14 +135,18 @@ class ContractModeTests(unittest.TestCase):
                     state.apply(BidAction.passe())
                     legal = [a for a in state.legal_actions() if a.type is not ActionType.ENCHERE or a.suit is TA]
                     self.assertEqual(bot.choose_bid(hand, state, legal), BidAction.passe())
-        reported = cards('V_PIQUE', 'D_COEUR', '7_COEUR', 'R_TREFLE', 'D_TREFLE',
-                         'V_CARREAU', 'A_CARREAU', '8_CARREAU')
-        state = BiddingState(dealer=3)
-        self.assertEqual(create_bot('brooklyn_v5', 0).choose_bid(reported, state, state.legal_actions()),
-                         BidAction.passe())
-        for version in range(1, 5):
-            self.assertEqual(create_bot('brooklyn_v' + str(version), 0).choose_bid(
-                reported, state, state.legal_actions()), BidAction.enchere(90, TA))
+        for reported in (
+            cards('V_PIQUE', 'D_COEUR', '7_COEUR', 'R_TREFLE', 'D_TREFLE',
+                  'V_CARREAU', 'A_CARREAU', '8_CARREAU'),
+            cards('V_PIQUE', '9_PIQUE', 'A_COEUR', 'R_COEUR', 'D_COEUR',
+                  '7_COEUR', '8_TREFLE', '7_CARREAU'),
+        ):
+            state = BiddingState(dealer=3)
+            self.assertEqual(create_bot('brooklyn_v5', 0).choose_bid(reported, state, state.legal_actions()),
+                             BidAction.passe())
+            for version in range(1, 5):
+                self.assertEqual(create_bot('brooklyn_v' + str(version), 0).choose_bid(
+                    reported, state, state.legal_actions()), BidAction.enchere(90, TA))
 
         # SA selection and partnership: refuse the reported exposed hand,
         # retain regular protected honours and exceptional irregular games.
