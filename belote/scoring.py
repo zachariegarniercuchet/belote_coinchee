@@ -128,10 +128,11 @@ def compute_donne_score(
             score[preneur_team] = raw_total[preneur_team] + contract_amount
             score[defense_team] = raw_total[defense_team]
         else:
-            preneur_points = raw_total[preneur_team] - belote_bonus(preneur_team)
-            defense_points = raw_total[defense_team] - belote_bonus(defense_team)
-            score[preneur_team] = (preneur_points + contract_amount) * multiplier + belote_bonus(preneur_team)
-            score[defense_team] = defense_points + belote_bonus(defense_team)
+            # Règle FFB §10.1 a) : (160, ou 250 si capot réalisé, + belote + contrat) × 2 ou × 4 ;
+            # la défense ne marque rien, sauf sa belote (imprenable).
+            base = 250 if capot_team == preneur_team else CHUTE_BASE
+            score[preneur_team] = (base + belote_bonus(preneur_team) + contract_amount) * multiplier
+            score[defense_team] = belote_bonus(defense_team)
     else:
         score[preneur_team] = belote_bonus(preneur_team)  # belote imprenable uniquement
         fail_base = 250 if capot_team == defense_team else CHUTE_BASE
