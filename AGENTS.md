@@ -94,7 +94,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `belote/scoring.py` | Belote, dix de der, capot et score d'une donne. |
 | `belote/game.py` | `Donne`, `DonneLog`, `Game`, cumul et fin de partie pour le moteur synchrone. |
 | `belote/player.py`, `belote/human_cli.py` | Interface `Player` et joueur humain en console. |
-| `belote/bots/` | Bots classiques et Spark ; catalogue/fabriques dans `registry.py`. |
+| `belote/bots/` | Bots classiques et Spark ; catalogue/fabriques dans `registry.py`. `neuro/` : NeuroBot (`neuro_v1`), réseau appris en inférence NumPy, poids `weights/neuro_v1.npz` versionnés ; test `tests/test_neuro_bot.py`. |
 | `cli.py` | Lancement d'une partie en console, humains et bots. |
 | `server.py` | Application Flask, routes HTTP et événements Socket.IO. |
 | `extensions.py` | Instance Socket.IO partagée, mode `threading` et configuration CORS. |
@@ -120,7 +120,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `tests/test_time_control.py` | Échiquier de temps du salon : réglage partagé et verrouillé au démarrage, coup forcé par le bot de secours, joueur viré quand son temps total est épuisé. |
 | `tests/test_supabase_config.py` | Injection des clés Supabase dans la page, repli invité sans configuration et service de `auth.js`. |
 | `tests/test_room_links.py` | QR code et lien de partage : URL publique déduite de l'hôte de la requête (Render), IP Wi-Fi en local et surcharge `PUBLIC_BASE_URL`. |
-| `requirements.txt` | Dépendances web : Flask, Flask-SocketIO et qrcode avec Pillow. |
+| `requirements.txt` | Dépendances web : Flask, Flask-SocketIO et qrcode avec Pillow ; NumPy pour NeuroBot (chargé seulement à la création du bot). |
 | `render.yaml`, `DEPLOY.md` | Configuration Render et documentation de déploiement. |
 | `README.md`, `belote/bots/README.md` | Présentation, utilisation et procédure d'ajout de bots. |
 | `report*.md` | Rapports existants ; les confronter au code avant de s'y fier. |
