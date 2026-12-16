@@ -6,8 +6,11 @@ cependant se connecter ou créer un compte (email + mot de passe) pour que ses
 parties terminées soient conservées et retrouvées depuis n'importe quel
 appareil.
 
-- **Invité** : il ouvre l'app, entre son prénom, joue. Aucun appel Supabase,
-  aucun stockage, l'application fonctionne même si Supabase est en panne.
+- **Invité** : il ouvre l'app, entre son prénom, joue. Chaque partie terminée
+  est enregistrée sous un id anonyme (`anon_<uuid>`, gardé dans le navigateur),
+  en écriture seule : personne ne peut relire ces lignes. S'il se connecte plus
+  tard sur le même appareil, ces parties sont rattachées à son compte. Si
+  Supabase est en panne, le jeu continue normalement.
 - **Connecté** : bouton **Connexion** sur l'écran d'accueil, puis **Mes
   parties** (historique) et **Déconnexion**. Le prénom est pré-rempli.
 
@@ -61,8 +64,16 @@ Dans **Authentication → URL configuration** :
 **SQL Editor → New query** → coller le contenu de `supabase/setup.sql` →
 **Run**. Une seule fois.
 
-Ce script crée `game_history` (une ligne par partie terminée et par compte)
-avec les politiques **RLS** : chacun ne lit et n'écrit que ses propres lignes.
+Ce script (identique à `supabase/migrations/20261216120000_accounts_and_game_history.sql`,
+déjà appliqué au projet le 16 décembre 2026) crée :
+
+- `players` : username unique (insensible à la casse), email, lien vers
+  `auth.users` — rempli automatiquement par un trigger à l'inscription ;
+- `game_history` : une ligne par partie terminée et par joueur humain qui
+  l'enregistre (compte connecté ou invité anonyme), avec **RLS** : un compte
+  ne lit que ses lignes, un invité ne peut qu'insérer ;
+- les fonctions `username_available`, `email_for_username` (connexion par
+  username) et `claim_anonymous_games` (rattachement des parties invité).
 
 ## 3. Brancher le backend Render
 
@@ -123,7 +134,8 @@ node --check auth.js
 | --- | --- | --- |
 | Jouer, créer/rejoindre un salon | oui | oui |
 | Prénom mémorisé d'une visite à l'autre | non | oui (et réutilisé comme prénom de jeu) |
-| Historique et scores des parties terminées | non | oui — bouton **Mes parties** |
+| Parties terminées enregistrées | oui (anonymes, non consultables) | oui — bouton **Mes parties** |
+| Parties invité rattachées au compte à la connexion | — | oui (même appareil) |
 | Compte consultable depuis un autre appareil | — | oui |
 
 Une ligne est écrite à la fin de chaque partie (`game_id` unique par partie,
