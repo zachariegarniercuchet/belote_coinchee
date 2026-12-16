@@ -103,7 +103,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `serialize.py` | Conversion cartes/enchères en données JSON et identifiants de cartes. |
 | `game_export.py` | Format JSON d'analyse des donnes terminées, enchères complètes et plis résolus après tablage distingués. |
 | `index.html`, `app.js`, `style.css` | Interface principale, servie par Flask ; `index.html` utilise Jinja. |
-| `auth.js` | Comptes optionnels Supabase : connexion/inscription email, mode invité, historique. Fichier identique dans les deux frontends, chargé après `app.js`. |
+| `auth.js` | Comptes optionnels Supabase : connexion/inscription email, mode invité, historique, fiche de profil et statistiques (connectés uniquement). Fichier identique dans les deux frontends, chargé après `app.js`. |
 | `logo/` | Emblème source du 10 de trèfle (originaux) et icônes dérivées : favicons 16/32 px et icône Apple 180 px, recolorées aux couleurs du site. |
 | `frontend-github-pages/` | Copie statique de l'interface pour un backend distant. |
 | `supabase/setup.sql`, `SUPABASE.md` | Table `game_history` avec RLS et guide de mise en route des comptes (Render, GitHub Pages, Google plus tard). |
@@ -274,6 +274,16 @@ Tests de l'automatisme web (avec les dépendances de `requirements.txt`) :
   `supabase/setup.sql`. `app.js` ne touche à l'authentification que par
   `window.BeloteAuth?.recordGameEnd(state)` en fin de partie — un no-op en
   mode invité.
+- Fiche de profil (**Profil**, comptes connectés uniquement) : le résultat de
+  chaque donne est résumé côté serveur par `_deal_result_summary`
+  (`game_session.py`) à partir de `DonneResult`/`Contract` — ne jamais
+  recalculer les règles de score dans `auth.js`. Le résumé est enregistré dans
+  `game_data.deal_summaries` et la fiche agrège les compteurs
+  (`computeStats` : victoires et taux par score cible, points marqués/adverses
+  et différentiel, réussite des contrats par montant, coinches posées/subies)
+  sans télécharger `deals`, `hands` ni `tricks`. Les anciennes parties sans ce
+  résumé ne comptent que pour les parties, victoires et points. Voir
+  `SUPABASE.md`.
 - Préserver les textes français et leurs accents en UTF-8, ainsi que
   l'utilisation sur téléphone et le mode plateau partagé.
 - Ajouter ou adapter des vérifications ciblées pour les changements de règles.

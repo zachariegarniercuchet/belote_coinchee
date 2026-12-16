@@ -147,6 +147,35 @@ Une ligne est écrite à la fin de chaque partie (`game_id` unique par partie,
 anti-doublon) : date, salon, score cible, nombre de donnes, scores des équipes
 A/B, vainqueur, siège et équipe du joueur, prénoms des quatre joueurs.
 
+## Fiche de profil et statistiques
+
+Le bouton **Profil** n'apparaît que pour un compte connecté (jamais en invité).
+Il ouvre une fiche calculée sur **toutes** les parties du compte, alors que
+**Mes parties** n'affiche que les 50 plus récentes :
+
+- parties jouées, victoires, taux de victoire ;
+- points marqués, points adverses et différentiel (somme des scores finaux des
+  deux équipes sur les parties terminées) ;
+- victoires par score cible (500, 1000, 1500, 2000…) ;
+- réussite des contrats pris par mon équipe, par montant (80 à 180, Capot),
+  avec la part comme preneur (moi seul au contrat) ;
+- coinches posées (et nombre de contrats fait chuter) et subies (et nombre de
+  contrats tenus) ;
+- l'historique des parties (50 plus récentes).
+
+À la fin de chaque donne, le serveur ajoute à `completed_deals` un résumé
+`result` calculé par `belote/scoring.py` (`_deal_result_summary` dans
+`game_session.py`) : déclarant, équipe preneuse, montant, capot, état de
+coinche et équipe qui l'a posée, contrat réussi ou chuté, points de la donne,
+score final des deux équipes, plis gagnés. `auth.js` en recopie la liste dans
+`game_data.deal_summaries` ; la fiche lit ce champ sans télécharger les mains
+ni les plis, et ne recalcule aucune règle de score. Aucune migration n'est
+nécessaire (`game_data` est du JSONB).
+
+Les parties enregistrées **avant** l'ajout de ce résumé comptent pour les
+parties, victoires, points et scores cibles, mais pas pour les statistiques de
+contrats ni de coinches.
+
 ## Sécurité
 
 - **Aucun mot de passe** n'est stocké par l'application : le hachage est fait

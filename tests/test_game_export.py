@@ -61,6 +61,17 @@ class GameExportTests(unittest.TestCase):
                          for seat, suit in enumerate((Suit.PIQUE, Suit.COEUR, Suit.CARREAU, Suit.TREFLE))}
                 play([BidAction.capot(Suit.COEUR)] + passes[:3], hands)
 
+                # The profile sheet reads this compact per-deal summary.
+                session.ctx.phase = "donne_end"
+                summary = session._build_common()["completed_deals"][0]["result"]
+                coinched = session.game.donne_logs[1].result
+                self.assertEqual(summary["coinche"], "SURCOINCHE")
+                self.assertEqual(summary["coinche_by_team"], 1)
+                self.assertEqual(summary["success"], coinched.contract_reached)
+                self.assertEqual(summary["scores"],
+                                 {str(t): coinched.final_scores[t] for t in (0, 1)})
+                session.ctx.phase = "bidding"
+
                 response = export()
                 self.assertTrue(response["filename"].endswith(".json"))
                 raw_json = json.dumps(response["game"], ensure_ascii=False)

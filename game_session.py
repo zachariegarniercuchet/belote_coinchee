@@ -811,10 +811,40 @@ class GameSession:
                 },
                 "tricks": self._review_tricks(log),
                 "claimed": log.claim is not None,
+                # Résumé compact de la donne pour la fiche de profil ; le
+                # calcul des règles reste dans belote/scoring.py.
+                "result": self._deal_result_summary(log),
             }
             for number, log in enumerate(self.game.donne_logs, 1)
             if log.result is not None and log.contract is not None
         ]
+
+    @staticmethod
+    def _deal_result_summary(log):
+        """Résultat exact et compact d'une donne terminée (statistiques du profil).
+
+        Recopie le résultat déjà calculé par compute_donne_score : aucune règle
+        de score n'est réimplémentée ici.
+        """
+        result = log.result
+        contract = log.contract
+        totals = result.total_points or {}
+        tricks_won = {0: 0, 1: 0}
+        for winner in log.trick_winners:
+            tricks_won[winner % 2] += 1
+        return {
+            "declarer_seat": contract.player,
+            "declarer_team": result.preneur_team,
+            "points": contract.points,
+            "amount": contract.contract_amount(),
+            "capot": contract.is_capot,
+            "coinche": contract.coinche_state.name,
+            "coinche_by_team": contract.coinche_by_team,
+            "success": result.contract_reached,
+            "team_points": {str(t): totals.get(t, 0) for t in (0, 1)},
+            "scores": {str(t): result.final_scores.get(t, 0) for t in (0, 1)},
+            "tricks_won": {str(t): tricks_won[t] for t in (0, 1)},
+        }
 
     def _clocks_dict(self):
         """Temps total restant, pour les seuls sièges tenus par un humain."""

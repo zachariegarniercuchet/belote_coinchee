@@ -242,9 +242,12 @@
       area.innerHTML =
         '<div class="auth-user-row">' +
         '<span class="auth-user-name" title="' + escapeHtml(email) + '">' + escapeHtml(label) + "</span>" +
+        '<button type="button" id="btn-profile" class="auth-chip">Profil</button>' +
         '<button type="button" id="btn-history" class="auth-chip">Mes parties</button>' +
         '<button type="button" id="btn-logout" class="auth-chip">Déconnexion</button>' +
         "</div>";
+      const profile = byId("btn-profile");
+      if (profile) profile.onclick = openProfile;
       const history = byId("btn-history");
       if (history) history.onclick = openHistory;
       const logout = byId("btn-logout");
@@ -525,6 +528,221 @@
       list.innerHTML = rows.map(historyItem).join("");
     }
 
+    // ----------------------------------------------------------------
+    // Fiche de profil : statistiques agrégées sur toutes les parties du
+    // compte connecté, plus l'historique. Jamais affichée en invité.
+    // Les règles de score ne sont pas recalculées ici : on ne fait que
+    // totaliser les résumés exacts enregistrés par le serveur.
+    // ----------------------------------------------------------------
+    function ensureProfileOverlay() {
+      if (byId("profile-overlay")) return;
+      const overlay = document.createElement("div");
+      overlay.id = "profile-overlay";
+      overlay.className = "overlay interactive hidden";
+      overlay.innerHTML =
+        '<div class="overlay-box profile-box" role="dialog" aria-modal="true" aria-labelledby="profile-title">' +
+        '<h2 id="profile-title">Mon profil</h2>' +
+        '<p id="profile-name" class="profile-name"></p>' +
+        '<div id="profile-body"></div>' +
+        '<button id="btn-profile-close" class="btn btn-primary" type="button">Fermer</button>' +
+        "</div>";
+      document.body.appendChild(overlay);
+      const close = byId("btn-profile-close");
+      if (close) close.onclick = () => toggle("profile-overlay", false);
+      overlay.addEventListener("click", event => {
+        if (event.target === overlay) toggle("profile-overlay", false);
+      });
+    }
+
+    function pctText(part, whole) {
+      if (!whole) return "—";
+      return Math.round((part / whole) * 100) + " %";
+    }
+
+    function computeStats(rows) {
+      const stats = {
+        games: rows.length,
+        decided: 0,
+        wins: 0,
+        losses: 0,
+        pointsFor: 0,
+        pointsAgainst: 0,
+        targets: [],
+        contracts: { deals: 0, success: 0, asDeclarer: { deals: 0, success: 0 }, byAmount: [] },
+        coinches: { made: 0, madeWon: 0, suffered: 0, sufferedHeld: 0 },
+        analysedDeals: 0,
+      };
+      const targets = new Map();
+      const amounts = new Map();
+      for (const row of rows) {
+        const hasTeam = row.my_team !== null && row.my_team !== undefined;
+        const myTeam = hasTeam ? Number(row.my_team) : null;
+        if (hasTeam) {
+          const target = Number(row.target_score) || 0;
+          if (!targets.has(target)) targets.set(target, { target: target, games: 0, wins: 0 });
+          const bucket = targets.get(target);
+          const won = Number(row.winner_team) === myTeam;
+          stats.decided += 1;
+          if (won) stats.wins += 1; else stats.losses += 1;
+          bucket.games += 1;
+          if (won) bucket.wins += 1;
+          stats.pointsFor += myTeam === 0 ? Number(row.score_a) || 0 : Number(row.score_b) || 0;
+          stats.pointsAgainst += myTeam === 0 ? Number(row.score_b) || 0 : Number(row.score_a) || 0;
+        }
+        const summaries = Array.isArray(row.deal_summaries) ? row.deal_summaries : [];
+        for (const deal of summaries) {
+          if (!deal || deal.declarer_team === null || deal.declarer_team === undefined) continue;
+          stats.analysedDeals += 1;
+          const declarerTeam = Number(deal.declarer_team);
+          const success = Boolean(deal.success);
+          // Contrats pris par mon équipe (moi ou mon partenaire).
+          if (myTeam !== null && declarerTeam === myTeam) {
+            stats.contracts.deals += 1;
+            if (success) stats.contracts.success += 1;
+            const label = deal.capot ? "Capot" : String(deal.points);
+            const amount = deal.capot ? 10000 : (Number(deal.points) || 0);
+            if (!amounts.has(label)) {
+              amounts.set(label, { label: label, amount: amount, deals: 0, success: 0 });
+            }
+            const bucket = amounts.get(label);
+            bucket.deals += 1;
+            if (success) bucket.success += 1;
+          }
+          // Contrats pris par moi-même (sous-ensemble des précédents).
+          if (hasTeam && Number(deal.declarer_seat) === Number(row.my_seat)) {
+            stats.contracts.asDeclarer.deals += 1;
+            if (success) stats.contracts.asDeclarer.success += 1;
+          }
+          // Coinches : posées par mon équipe (réussies si le contrat chute)
+          // ou subies (tenues si le contrat est réalisé).
+          const coined = deal.coinche && deal.coinche !== "NONE";
+          if (coined && myTeam !== null &&
+              deal.coinche_by_team !== null && deal.coinche_by_team !== undefined) {
+            if (Number(deal.coinche_by_team) === myTeam) {
+              stats.coinches.made += 1;
+              if (!success) stats.coinches.madeWon += 1;
+            } else {
+              stats.coinches.suffered += 1;
+              if (success) stats.coinches.sufferedHeld += 1;
+            }
+          }
+        }
+      }
+      stats.targets = Array.from(targets.values()).sort((a, b) => a.target - b.target);
+      stats.contracts.byAmount = Array.from(amounts.values()).sort((a, b) => a.amount - b.amount);
+      return stats;
+    }
+
+    function renderProfile(rows) {
+      const body = byId("profile-body");
+      if (!body) return;
+      const stats = computeStats(rows);
+      const diff = stats.pointsFor - stats.pointsAgainst;
+      const signedDiff = (diff > 0 ? "+" : "") + diff;
+      let html =
+        '<div class="profile-kpis">' +
+        '<div class="profile-kpi"><b>' + stats.games + "</b><span>parties</span></div>" +
+        '<div class="profile-kpi"><b>' + stats.wins + "</b><span>victoires</span></div>" +
+        '<div class="profile-kpi"><b>' + pctText(stats.wins, stats.decided) + "</b><span>taux de victoire</span></div>" +
+        '<div class="profile-kpi"><b>' + stats.pointsFor + "</b><span>points marqués</span></div>" +
+        '<div class="profile-kpi"><b>' + stats.pointsAgainst + "</b><span>points adverses</span></div>" +
+        '<div class="profile-kpi"><b>' + signedDiff + "</b><span>différentiel</span></div>" +
+        "</div>";
+
+      html += '<div class="profile-section"><h3>Réussite des contrats</h3>';
+      if (!stats.contracts.deals) {
+        html += '<p class="history-empty">' + (stats.analysedDeals
+          ? "Aucun contrat pris par ton équipe pour l'instant."
+          : "Les statistiques de contrats démarreront avec les prochaines parties jouées.") + "</p>";
+      } else {
+        html += '<table class="profile-table"><thead><tr><th>Contrat</th><th>Pris</th><th>Réussis</th><th>%</th></tr></thead><tbody>';
+        for (const bucket of stats.contracts.byAmount) {
+          html += "<tr><td>" + escapeHtml(bucket.label) + "</td><td>" + bucket.deals +
+            "</td><td>" + bucket.success + "</td><td>" + pctText(bucket.success, bucket.deals) + "</td></tr>";
+        }
+        html += '</tbody><tfoot><tr><td>Total</td><td>' + stats.contracts.deals + "</td><td>" +
+          stats.contracts.success + "</td><td>" +
+          pctText(stats.contracts.success, stats.contracts.deals) + "</td></tr></tfoot></table>";
+        html += '<p class="profile-line">Comme preneur : <b>' + stats.contracts.asDeclarer.success +
+          "</b> réussi(s) sur <b>" + stats.contracts.asDeclarer.deals + "</b> (" +
+          pctText(stats.contracts.asDeclarer.success, stats.contracts.asDeclarer.deals) + ").</p>";
+      }
+      html += "</div>";
+
+      html += '<div class="profile-section"><h3>Coinches</h3>' +
+        '<p class="profile-line">Posées : <b>' + stats.coinches.made + "</b> · contrats fait chuter : <b>" +
+        stats.coinches.madeWon + "</b></p>" +
+        '<p class="profile-line">Subies : <b>' + stats.coinches.suffered + "</b> · contrats tenus : <b>" +
+        stats.coinches.sufferedHeld + "</b></p>" +
+        "</div>";
+
+      html += '<div class="profile-section"><h3>Victoires par score cible</h3>';
+      if (!stats.targets.length) {
+        html += '<p class="history-empty">Aucune partie terminée pour l\'instant.</p>';
+      } else {
+        html += '<table class="profile-table"><thead><tr><th>Cible</th><th>Parties</th><th>Victoires</th><th>%</th></tr></thead><tbody>';
+        for (const bucket of stats.targets) {
+          html += "<tr><td>" + escapeHtml(bucket.target) + " pts</td><td>" + bucket.games +
+            "</td><td>" + bucket.wins + "</td><td>" + pctText(bucket.wins, bucket.games) + "</td></tr>";
+        }
+        html += "</tbody></table>";
+      }
+      html += "</div>";
+
+      html += '<div class="profile-section"><h3>Historique des parties</h3>';
+      if (!rows.length) {
+        html += '<p class="history-empty">Aucune partie enregistrée pour l\'instant. ' +
+          "Ta prochaine partie terminée s'affichera ici, sur n'importe quel appareil.</p>";
+      } else {
+        const shown = rows.slice(0, 50);
+        html += '<div class="history-list profile-history">' + shown.map(historyItem).join("") + "</div>";
+        if (rows.length > shown.length) {
+          html += '<p class="profile-line">Les ' + shown.length + " dernières parties sur " + rows.length + ".</p>";
+        }
+      }
+      html += "</div>";
+      body.innerHTML = html;
+    }
+
+    async function fetchGames(withSummaries) {
+      const columns = "played_at,room_code,target_score,donne_count,score_a,score_b,winner_team,my_team,my_seat" +
+        (withSummaries ? ",game_data->deal_summaries" : "");
+      const pageSize = 500;
+      const rows = [];
+      for (let from = 0; from < 5000; from += pageSize) {
+        const { data, error } = await client
+          .from("game_history")
+          .select(columns)
+          .order("played_at", { ascending: false })
+          .range(from, from + pageSize - 1);
+        if (error) return { error: error };
+        rows.push(...(data || []));
+        if (!data || data.length < pageSize) break;
+      }
+      return { rows: rows };
+    }
+
+    async function openProfile() {
+      ensureProfileOverlay();
+      const body = byId("profile-body");
+      const nameEl = byId("profile-name");
+      if (nameEl) nameEl.textContent = displayName();
+      if (body) body.innerHTML = '<p class="history-empty">Chargement…</p>';
+      toggle("profile-overlay", true);
+      let result = await fetchGames(true);
+      if (result.error) {
+        // Repli si la sélection de chemin JSON n'est pas supportée : on
+        // récupère quand même l'historique, sans les statistiques de contrats.
+        const detail = (result.error.message || "") + " " + (result.error.code || "");
+        if (/deal_summaries|PGRST100|parse/i.test(detail)) result = await fetchGames(false);
+      }
+      if (result.error) {
+        if (body) body.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(result.error)) + "</p>";
+        return;
+      }
+      renderProfile(result.rows || []);
+    }
+
     async function openHistory() {
       toggle("history-overlay", true);
       const stats = byId("history-stats");
@@ -591,11 +809,18 @@
 
       // Détail complet de la partie (toutes les donnes, contrats, scores,
       // plis, etc.) — stocké en JSON dans game_data.
+      const deals = state.completed_deals || [];
+      // Résumés compacts des donnes terminées (résultat exact calculé par le
+      // serveur) : la fiche de profil les lit sans télécharger mains et plis.
+      const dealSummaries = deals
+        .map(deal => (deal && deal.result) || null)
+        .filter(Boolean);
       const gameData = {
         target_score: Number(state.target_score) || 0,
         donne_count: Number(state.donne_number) || 0,
         players: {},
-        deals: state.completed_deals || null,
+        deals: deals,
+        deal_summaries: dealSummaries,
       };
       for (const [s, name] of Object.entries(state.seats_names || {})) {
         const isBot = Object.prototype.hasOwnProperty.call(botProfiles, s);
@@ -671,6 +896,7 @@
     const { data } = await client.auth.getSession();
     session = data.session;
     api.session = session;
+    api.computeStats = computeStats;
     api.enabled = true;
     renderAccount();
     const area = byId("auth-area");

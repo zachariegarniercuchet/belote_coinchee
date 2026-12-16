@@ -311,6 +311,17 @@ class ContractModeTests(unittest.TestCase):
                     self.assertEqual(len(review['tricks']), 8)
                     self.assertEqual(review['tricks'][-1]['team_points'],
                                      {str(t): web.result.total_points[t] for t in (0, 1)})
+                    summary = review['result']
+                    self.assertEqual(summary['declarer_seat'], web.contract.player)
+                    self.assertEqual(summary['declarer_team'], web.result.preneur_team)
+                    self.assertEqual(summary['points'], web.contract.points)
+                    self.assertEqual(summary['success'], web.result.contract_reached)
+                    self.assertEqual(summary['coinche'], 'NONE')
+                    self.assertEqual(summary['team_points'], review['tricks'][-1]['team_points'])
+                    self.assertEqual(summary['scores'],
+                                     {str(t): web.result.final_scores[t] for t in (0, 1)})
+                    self.assertEqual(summary['tricks_won'],
+                                     {str(t): sum(w % 2 == t for w in web.trick_winners) for t in (0, 1)})
                     for i, trick in enumerate(review['tricks']):
                         self.assertEqual(trick['points'], sum(card.points(mode) for _, card in web.tricks[i]))
                         if i:
