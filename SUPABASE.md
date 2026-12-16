@@ -6,8 +6,11 @@ cependant se connecter ou créer un compte (email + mot de passe) pour que ses
 parties terminées soient conservées et retrouvées depuis n'importe quel
 appareil.
 
-- **Invité** : il ouvre l'app, entre son prénom, joue. Aucun appel Supabase,
-  aucun stockage, l'application fonctionne même si Supabase est en panne.
+- **Invité** : il ouvre l'app, entre son prénom, joue. Chaque partie terminée
+  est enregistrée sous un id anonyme (`anon_<uuid>`, gardé dans le navigateur),
+  en écriture seule : personne ne peut relire ces lignes. S'il se connecte plus
+  tard sur le même appareil, ces parties sont rattachées à son compte. Si
+  Supabase est en panne, le jeu continue normalement.
 - **Connecté** : bouton **Connexion** sur l'écran d'accueil, puis **Mes
   parties** (historique) et **Déconnexion**. Le prénom est pré-rempli.
 
@@ -61,8 +64,21 @@ Dans **Authentication → URL configuration** :
 **SQL Editor → New query** → coller le contenu de `supabase/setup.sql` →
 **Run**. Une seule fois.
 
-Ce script crée `game_history` (une ligne par partie terminée et par compte)
-avec les politiques **RLS** : chacun ne lit et n'écrit que ses propres lignes.
+Ce script (identique à `supabase/migrations/20261216120000_accounts_and_game_history.sql`,
+déjà appliqué au projet le 16 décembre 2026) crée :
+
+- `players` : username unique (insensible à la casse, sert de pseudo) et lien
+  vers `auth.users` — rempli par un trigger à l'inscription. **Aucun email**
+  hors de `auth.users`, que l'API n'expose jamais ;
+- `game_history` : une ligne par partie terminée et par joueur humain qui
+  l'enregistre (compte connecté ou invité anonyme), avec **RLS** : un compte
+  ne lit que ses lignes, un invité ne peut qu'insérer ;
+- les fonctions `username_available` (inscription) et
+  `claim_anonymous_games` (rattachement des parties invité).
+
+La migration `20261216130000_private_emails.sql` a ensuite retiré la connexion
+par nom d'utilisateur : on se connecte **par email + mot de passe ou avec
+Google**, et personne ne peut retrouver l'email d'un compte.
 
 ## 3. Brancher le backend Render
 
@@ -123,7 +139,8 @@ node --check auth.js
 | --- | --- | --- |
 | Jouer, créer/rejoindre un salon | oui | oui |
 | Prénom mémorisé d'une visite à l'autre | non | oui (et réutilisé comme prénom de jeu) |
-| Historique et scores des parties terminées | non | oui — bouton **Mes parties** |
+| Parties terminées enregistrées | oui (anonymes, non consultables) | oui — bouton **Mes parties** |
+| Parties invité rattachées au compte à la connexion | — | oui (même appareil) |
 | Compte consultable depuis un autre appareil | — | oui |
 
 Une ligne est écrite à la fin de chaque partie (`game_id` unique par partie,
@@ -143,29 +160,25 @@ A/B, vainqueur, siège et équipe du joueur, prénoms des quatre joueurs.
 - Le jeu reste jouable si Supabase est injoignable : `auth.js` retombe en mode
   invité et trace simplement l'erreur dans la console.
 
-## Ajouter « Continuer avec Google » plus tard
+## Activer « Continuer avec Google »
 
-Rien à prévoir dans la base : seule l'UI manque. Étapes :
+L'interface est prête : le bouton apparaît **automatiquement** dès que le
+fournisseur Google est activé dans Supabase (auth.js lit
+`/auth/v1/settings`). Rien à redéployer.
 
-1. **Google Cloud Console → APIs & Services → Credentials → Create
+1. **Google Cloud Console → APIs & Services → OAuth consent screen** : type
+   *External*, nom de l'app, email de support. Puis **Credentials → Create
    credentials → OAuth client ID → Web application**, avec comme *Authorized
-   redirect URI* : `https://<ref-du-projet>.supabase.co/auth/v1/callback`
-   (affiché par Supabase lui-même dans le champ du fournisseur).
-2. **Supabase → Authentication → Sign In / Providers → Google** : coller le
-   *Client ID* et le *Client Secret*, puis **Save**.
-3. Vérifier que l'URL de l'app figure bien dans les **Redirect URLs**.
-4. Côté interface, un bouton dans `auth.js` (et son équivalent dans les deux
-   `index.html`) appelle :
+   redirect URI* : `https://rluiqgmrchewlyipioze.supabase.co/auth/v1/callback`.
+2. **Supabase → Authentication → Sign In / Providers → Google** : activer,
+   coller le *Client ID* et le *Client Secret*, **Save**.
+3. **Authentication → URL configuration → Redirect URLs** : ajouter
+   `https://zachariegarniercuchet.github.io/**`,
+   `https://belote-coinchee.onrender.com/**` et `http://localhost:5000/**`
+   (les liens de retour gardent le chemin de la page, ex. `/belote_choinchee/`).
 
-   ```js
-   await client.auth.signInWithOAuth({
-     provider: "google",
-     options: { redirectTo: window.location.origin }
-   });
-   ```
-
-   La session ainsi obtenue se comporte exactement comme une session email :
-   historique, prénom et déconnexion fonctionnent sans autre changement.
+Un compte Google n'a pas de nom d'utilisateur : son historique est rattaché à
+son `user_id`, son prénom vient de Google.
 
 ## Dépannage
 

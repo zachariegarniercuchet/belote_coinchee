@@ -93,22 +93,22 @@
     const MODES = {
       login: {
         title: "Connexion", tabs: true, name: false, email: true, password: true,
-        emailLabel: "Email ou nom d'utilisateur", passwordLabel: "Mot de passe",
-        submit: "Se connecter", forgot: true,
-        emailAuto: "username", passwordAuto: "current-password",
+        emailLabel: "Email", passwordLabel: "Mot de passe",
+        submit: "Se connecter", forgot: true, google: true,
+        emailAuto: "email", passwordAuto: "current-password",
       },
       signup: {
         title: "Créer un compte", tabs: true, name: true, username: true, email: true, password: true,
         emailLabel: "Email", passwordLabel: "Mot de passe (6 caractères minimum)",
         usernameLabel: "Nom d'utilisateur", usernameAuto: "username",
-        submit: "Créer mon compte", forgot: false,
-        emailAuto: "username", passwordAuto: "new-password",
+        submit: "Créer mon compte", forgot: false, google: true,
+        emailAuto: "email", passwordAuto: "new-password",
       },
       forgot: {
         title: "Mot de passe oublié", tabs: false, name: false, email: true, password: false,
         emailLabel: "Email du compte", passwordLabel: "",
         submit: "Recevoir le lien par email", forgot: false,
-        emailAuto: "username", passwordAuto: "off",
+        emailAuto: "email", passwordAuto: "off",
       },
       recovery: {
         title: "Nouveau mot de passe", tabs: false, name: false, email: false, password: true,
@@ -139,6 +139,8 @@
       ["email rate limit exceeded", "Trop d'emails envoyés récemment : réessaie dans quelques minutes."],
       ["Invalid Refresh Token", "Session expirée : reconnecte-toi."],
       ["same password", "Choisis un mot de passe différent de l'ancien."],
+      // Le trigger de création du joueur a heurté l'index unique du username.
+      ["Database error saving new user", "Ce nom d'utilisateur est déjà pris."],
       // Table absente : PostgREST renvoie PGRST205 « Could not find the table… ».
       ["game_history", "Historique non installé : lance supabase/setup.sql (voir SUPABASE.md)."],
     ];
@@ -273,6 +275,7 @@
       toggle("auth-email-row", m.email);
       toggle("auth-password-row", m.password);
       toggle("btn-auth-forgot", m.forgot);
+      toggle("auth-google", Boolean(m.google && googleEnabled));
       const emailLabel = byId("auth-email-label");
       if (emailLabel) emailLabel.textContent = m.emailLabel;
       const passwordLabel = byId("auth-password-label");
@@ -317,6 +320,37 @@
       });
     }
 
+    // Adresse de retour des liens email et de Google : la page actuelle, sans
+    // paramètres (fonctionne aussi sous un sous-chemin, ex. GitHub Pages).
+    function appUrl() {
+      return window.location.origin + window.location.pathname;
+    }
+
+    // « Continuer avec Google » n'apparaît que si le fournisseur est activé
+    // dans Supabase (Authentication → Sign In / Providers → Google).
+    let googleEnabled = false;
+    fetch(cfg.url.replace(/\/+$/, "") + "/auth/v1/settings", {
+      headers: { apikey: cfg.anonKey },
+    })
+      .then(response => (response.ok ? response.json() : null))
+      .then(settings => {
+        googleEnabled = Boolean(settings && settings.external && settings.external.google);
+        toggle("auth-google", Boolean(MODES[mode].google && googleEnabled));
+      })
+      .catch(() => { /* pas de bouton Google */ });
+
+    const googleButton = byId("btn-auth-google");
+    if (googleButton) {
+      googleButton.addEventListener("click", async () => {
+        clearMessages();
+        const { error } = await client.auth.signInWithOAuth({
+          provider: "google",
+          options: { redirectTo: appUrl() },
+        });
+        if (error) showError(humanError(error));
+      });
+    }
+
     async function submitAuth() {
       const submit = byId("btn-auth-submit");
       const email = byId("auth-email").value.trim();
@@ -348,28 +382,10 @@
       }
       try {
         if (mode === "login") {
-          let loginEmail = email;
-          // Si ce n'est pas un email, c'est un nom d'utilisateur : on le résout
-          // vers l'email du compte avant de se connecter. Le username est unique.
-          if (email.indexOf("@") === -1) {
-            const { data: player, error: lookupError } = await client
-              .from("players")
-              .select("email")
-              .eq("username", email)
-              .maybeSingle();
-            if (lookupError) {
-              showError("Impossible de vérifier le nom d'utilisateur.");
-              return;
-            }
-            if (!player) {
-              showError("Aucun compte avec ce nom d'utilisateur.");
-              return;
-            }
-            loginEmail = player.email;
-          }
-
+          // Connexion par email uniquement : aucun moyen de retrouver l'email
+          // d'un compte à partir de son nom d'utilisateur.
           const { error } = await client.auth.signInWithPassword({
-            email: loginEmail,
+            email,
             password,
           });
           if (error) {
@@ -379,21 +395,17 @@
           closeAuth();
           toast("Connecté !");
         } else if (mode === "signup") {
-          // Le nom d'utilisateur doit être unique : on le vérifie avant de
-          // créer le compte, puis on l'insère dans la table players liée à
-          // l'utilisateur auth. La contrainte unique de la base gère les
-          // cas de double inscription simultanée.
+          // Le nom d'utilisateur doit être unique (insensible à la casse) :
+          // on le vérifie avant de créer le compte. La ligne players est
+          // ensuite créée par un trigger de la base à partir des métadonnées
+          // (fonctionne même si la confirmation email est activée) ; son
+          // index unique gère les doubles inscriptions simultanées.
           if (MODES[mode].username) {
-            const { data: existing, error: lookupError } = await client
-              .from("players")
-              .select("id")
-              .eq("username", username)
-              .maybeSingle();
+            const { data: available, error: lookupError } = await client
+              .rpc("username_available", { p_username: username });
             if (lookupError) {
-              // La table players n'existe pas encore : on tente quand même,
-              // l'unicité du username ne sera pas garantie au niveau base.
-              console.warn("[auth] table players introuvable :", lookupError.message);
-            } else if (existing) {
+              console.warn("[auth] vérification du username impossible :", lookupError.message);
+            } else if (available === false) {
               showError("Ce nom d'utilisateur est déjà pris.");
               return;
             }
@@ -403,6 +415,7 @@
             email,
             password,
             options: {
+              emailRedirectTo: appUrl(),
               data: {
                 display_name: name || email.split("@")[0],
                 username: username || "",
@@ -412,19 +425,6 @@
           if (error) {
             showError(humanError(error));
             return;
-          }
-
-          const newUser = data && data.user ? data.user : null;
-          if (newUser && MODES[mode].username) {
-            const { error: insertError } = await client
-              .from("players")
-              .insert({ username: username, auth_user_id: newUser.id });
-            if (insertError) {
-              showError(humanError(insertError));
-              // Le compte auth a été créé mais le username n'a pas pu être
-              // lié : on informe l'utilisateur.
-              return;
-            }
           }
 
           if (data && data.session) {
@@ -438,7 +438,7 @@
           }
         } else if (mode === "forgot") {
           const { error } = await client.auth.resetPasswordForEmail(email, {
-            redirectTo: window.location.origin,
+            redirectTo: appUrl(),
           });
           if (error) {
             showError(humanError(error));
@@ -574,7 +574,8 @@
       if (session) {
         userId = session.user.id;
         const meta = session.user.user_metadata || {};
-        playerId = meta.username || session.user.email || String(session.user.id);
+        // Jamais l'email : username, sinon l'id technique du compte.
+        playerId = meta.username || String(session.user.id);
       } else {
         playerId = getOrCreateAnonId();
       }
@@ -612,6 +613,10 @@
         player_id: playerId,
         game_id: gameId,
         room_code: state.code || null,
+        target_score: gameData.target_score,
+        donne_count: gameData.donne_count,
+        my_seat: seatNumber,
+        my_team: seatNumber === null ? null : seatNumber % 2,
         host_player_id: seatNames["0"] || null,
         seat1: seatNames["0"] || null,
         seat2: seatNames["1"] || null,
@@ -627,12 +632,27 @@
       const tries = (attempts.get(gameId) || 0) + 1;
       attempts.set(gameId, tries);
       const { error } = await client.from("game_history").insert(row);
-      if (!error) return;
+      // 23505 : déjà enregistrée (contrainte unique player_id + game_id).
+      if (!error || error.code === "23505") return;
       console.warn("[auth] partie non enregistrée :", error.message);
       // Deux ou trois diffusion sont émises en fin de partie : on autorise
       // une nouvelle tentative, sans boucle infinie en cas d'erreur RLS.
       if (tries < 3) savedGames.delete(gameId);
     };
+
+    // Parties jouées en invité sur cet appareil : rattachées au compte dès la
+    // connexion, puis l'id anonyme est oublié (les suivantes iront au compte).
+    async function claimAnonymousGames() {
+      let anonId = null;
+      try { anonId = localStorage.getItem(ANON_STORAGE_KEY); } catch (error) { /* ignore */ }
+      if (!anonId) return;
+      const { error } = await client.rpc("claim_anonymous_games", { p_anon_id: anonId });
+      if (error) {
+        console.warn("[auth] parties invité non rattachées :", error.message);
+        return;
+      }
+      try { localStorage.removeItem(ANON_STORAGE_KEY); } catch (error) { /* ignore */ }
+    }
 
     // ----------------------------------------------------------------
     // Écoute de session
@@ -641,6 +661,7 @@
       session = nextSession || null;
       api.session = session;
       renderAccount();
+      if (event === "SIGNED_IN" && session) claimAnonymousGames();
       if (event === "PASSWORD_RECOVERY") {
         setMode("recovery");
         toggle("auth-overlay", true);
