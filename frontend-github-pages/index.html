@@ -139,6 +139,13 @@
       <button type="button" class="auth-tab" data-mode="signup">Créer un compte</button>
     </div>
 
+    <div id="auth-google" class="auth-google hidden">
+      <button id="btn-auth-google" class="btn btn-google" type="button">
+        <span class="google-g" aria-hidden="true">G</span> Continuer avec Google
+      </button>
+      <div class="auth-sep"><span>ou avec ton email</span></div>
+    </div>
+
     <form id="auth-form" novalidate>
       <div id="auth-name-row" class="auth-row hidden">
         <label for="auth-name">Ton prénom</label>
@@ -151,7 +158,7 @@
       </div>
       <div id="auth-email-row" class="auth-row">
         <label for="auth-email" id="auth-email-label">Email</label>
-        <input id="auth-email" type="email" autocomplete="username" autocapitalize="none"
+        <input id="auth-email" type="email" autocomplete="email" autocapitalize="none"
                spellcheck="false" placeholder="toi@exemple.fr">
       </div>
       <div id="auth-password-row" class="auth-row">

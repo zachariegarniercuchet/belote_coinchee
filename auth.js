@@ -93,22 +93,22 @@
     const MODES = {
       login: {
         title: "Connexion", tabs: true, name: false, email: true, password: true,
-        emailLabel: "Email ou nom d'utilisateur", passwordLabel: "Mot de passe",
-        submit: "Se connecter", forgot: true,
-        emailAuto: "username", passwordAuto: "current-password",
+        emailLabel: "Email", passwordLabel: "Mot de passe",
+        submit: "Se connecter", forgot: true, google: true,
+        emailAuto: "email", passwordAuto: "current-password",
       },
       signup: {
         title: "Créer un compte", tabs: true, name: true, username: true, email: true, password: true,
         emailLabel: "Email", passwordLabel: "Mot de passe (6 caractères minimum)",
         usernameLabel: "Nom d'utilisateur", usernameAuto: "username",
-        submit: "Créer mon compte", forgot: false,
-        emailAuto: "username", passwordAuto: "new-password",
+        submit: "Créer mon compte", forgot: false, google: true,
+        emailAuto: "email", passwordAuto: "new-password",
       },
       forgot: {
         title: "Mot de passe oublié", tabs: false, name: false, email: true, password: false,
         emailLabel: "Email du compte", passwordLabel: "",
         submit: "Recevoir le lien par email", forgot: false,
-        emailAuto: "username", passwordAuto: "off",
+        emailAuto: "email", passwordAuto: "off",
       },
       recovery: {
         title: "Nouveau mot de passe", tabs: false, name: false, email: false, password: true,
@@ -275,6 +275,7 @@
       toggle("auth-email-row", m.email);
       toggle("auth-password-row", m.password);
       toggle("btn-auth-forgot", m.forgot);
+      toggle("auth-google", Boolean(m.google && googleEnabled));
       const emailLabel = byId("auth-email-label");
       if (emailLabel) emailLabel.textContent = m.emailLabel;
       const passwordLabel = byId("auth-password-label");
@@ -319,6 +320,37 @@
       });
     }
 
+    // Adresse de retour des liens email et de Google : la page actuelle, sans
+    // paramètres (fonctionne aussi sous un sous-chemin, ex. GitHub Pages).
+    function appUrl() {
+      return window.location.origin + window.location.pathname;
+    }
+
+    // « Continuer avec Google » n'apparaît que si le fournisseur est activé
+    // dans Supabase (Authentication → Sign In / Providers → Google).
+    let googleEnabled = false;
+    fetch(cfg.url.replace(/\/+$/, "") + "/auth/v1/settings", {
+      headers: { apikey: cfg.anonKey },
+    })
+      .then(response => (response.ok ? response.json() : null))
+      .then(settings => {
+        googleEnabled = Boolean(settings && settings.external && settings.external.google);
+        toggle("auth-google", Boolean(MODES[mode].google && googleEnabled));
+      })
+      .catch(() => { /* pas de bouton Google */ });
+
+    const googleButton = byId("btn-auth-google");
+    if (googleButton) {
+      googleButton.addEventListener("click", async () => {
+        clearMessages();
+        const { error } = await client.auth.signInWithOAuth({
+          provider: "google",
+          options: { redirectTo: appUrl() },
+        });
+        if (error) showError(humanError(error));
+      });
+    }
+
     async function submitAuth() {
       const submit = byId("btn-auth-submit");
       const email = byId("auth-email").value.trim();
@@ -350,25 +382,10 @@
       }
       try {
         if (mode === "login") {
-          let loginEmail = email;
-          // Si ce n'est pas un email, c'est un nom d'utilisateur : on le résout
-          // vers l'email du compte avant de se connecter. Le username est unique.
-          if (email.indexOf("@") === -1) {
-            const { data: foundEmail, error: lookupError } = await client
-              .rpc("email_for_username", { p_username: email });
-            if (lookupError) {
-              showError("Impossible de vérifier le nom d'utilisateur.");
-              return;
-            }
-            if (!foundEmail) {
-              showError("Aucun compte avec ce nom d'utilisateur.");
-              return;
-            }
-            loginEmail = foundEmail;
-          }
-
+          // Connexion par email uniquement : aucun moyen de retrouver l'email
+          // d'un compte à partir de son nom d'utilisateur.
           const { error } = await client.auth.signInWithPassword({
-            email: loginEmail,
+            email,
             password,
           });
           if (error) {
@@ -398,6 +415,7 @@
             email,
             password,
             options: {
+              emailRedirectTo: appUrl(),
               data: {
                 display_name: name || email.split("@")[0],
                 username: username || "",
@@ -420,7 +438,7 @@
           }
         } else if (mode === "forgot") {
           const { error } = await client.auth.resetPasswordForEmail(email, {
-            redirectTo: window.location.origin,
+            redirectTo: appUrl(),
           });
           if (error) {
             showError(humanError(error));
@@ -556,7 +574,8 @@
       if (session) {
         userId = session.user.id;
         const meta = session.user.user_metadata || {};
-        playerId = meta.username || session.user.email || String(session.user.id);
+        // Jamais l'email : username, sinon l'id technique du compte.
+        playerId = meta.username || String(session.user.id);
       } else {
         playerId = getOrCreateAnonId();
       }

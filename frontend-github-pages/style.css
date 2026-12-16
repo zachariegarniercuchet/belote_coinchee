@@ -1212,3 +1212,19 @@ input::placeholder { color: rgba(247,241,227,.4); }
   .tricks-info { font-size: 11px; padding: 5px 8px; }
   .info-strip { margin-top: 6px; }
 }
+
+/* « Continuer avec Google » (visible seulement si le fournisseur est activé) */
+.auth-google { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 2px; }
+.btn-google {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  background: #fff; color: #1f1f1f; border: 1px solid #dadce0; font-weight: 600;
+}
+.btn-google:hover { background: #f7f8f8; }
+.google-g {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: 50%;
+  background: conic-gradient(#ea4335 0 25%, #fbbc05 0 50%, #34a853 0 75%, #4285f4 0);
+  color: #fff; font-size: 12px; font-weight: 800; line-height: 1;
+}
+.auth-sep { display: flex; align-items: center; gap: 10px; font-size: 0.8rem; opacity: 0.7; }
+.auth-sep::before, .auth-sep::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: 0.3; }
