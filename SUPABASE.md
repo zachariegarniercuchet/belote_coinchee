@@ -11,8 +11,10 @@ appareil.
   en écriture seule : personne ne peut relire ces lignes. S'il se connecte plus
   tard sur le même appareil, ces parties sont rattachées à son compte. Si
   Supabase est en panne, le jeu continue normalement.
-- **Connecté** : bouton **Connexion** sur l'écran d'accueil, puis **Mes
-  parties** (historique) et **Déconnexion**. Le prénom est pré-rempli.
+- **Connecté** : boutons **Se connecter** / **Créer un compte** en haut à
+  droite de l'accueil, puis **Profil**, **Mes parties** (historique) et
+  **Déconnexion**. Le prénom est pré-rempli et les statistiques principales
+  apparaissent sur l'accueil.
 
 Fichiers concernés : `auth.js` (identique dans les deux frontends),
 `index.html`, `style.css`, `server.py`, `game_session.py`, `supabase/setup.sql`.
@@ -121,8 +123,9 @@ $env:SUPABASE_ANON_KEY = "votre-cle-anon"
 .\.venv\Scripts\python.exe -B server.py
 ```
 
-Ouvrir `http://localhost:5000` : le bandeau **Invité · aucun compte requis** et
-le bouton **Connexion** apparaissent sous le logo. Penser à ajouter
+Ouvrir `http://localhost:5000` : les boutons **Se connecter** et **Créer un
+compte** apparaissent en haut à droite de l'accueil. Les statistiques sont
+chargées après connexion. Penser à ajouter
 `http://localhost:5000` aux *Redirect URLs* de Supabase si l'on veut tester la
 confirmation par email en local.
 

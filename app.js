@@ -54,6 +54,19 @@
 
   function forgetRoom() {
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* ignore */ }
+    renderHomeResume();
+  }
+
+  function renderHomeResume() {
+    const panel = document.getElementById("home-resume");
+    const message = document.getElementById("home-resume-message");
+    if (!panel || !message) return;
+    if (!roomCode || !myName) {
+      panel.classList.add("hidden");
+      return;
+    }
+    message.textContent = "Reconnexion à la table " + roomCode + " avec le nom " + myName + "…";
+    panel.classList.remove("hidden");
   }
 
   // Reprise après rechargement : l'onglet retrouve son salon et son prénom.
@@ -64,6 +77,7 @@
       myName = savedRoom.name;
     }
   } catch (err) { /* stockage illisible : on reste sur l'accueil */ }
+  renderHomeResume();
   let lastLobbyState = null;
   let lastRenderedState = null;
   let dismissedDonneNumber = null;

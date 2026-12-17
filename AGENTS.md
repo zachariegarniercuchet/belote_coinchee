@@ -773,18 +773,17 @@ les comptes. Consulter `DEPLOY.md` pour les deux modes d'hébergement et
 effectif.
 
 Les comptes sont facultatifs. Sans les deux variables Supabase, `auth.js`
-retire le bandeau de compte dès le chargement et ne charge aucune
-bibliothèque : l'écran d'accueil est strictement celui d'avant. Avec la
-configuration, l'accueil affiche « Invité · aucun compte requis » et un bouton
-**Connexion** qui ouvre une modale à deux onglets (Connexion / Créer un
-compte, avec prénom facultatif), plus **Mot de passe oublié** (lien email,
-puis écran « Nouveau mot de passe »). Une session reste ouverte d'une visite à
-l'autre, le prénom du compte pré-remplit les champs de jeu, et le compte
-connecté propose **Mes parties** et **Déconnexion**. Chaque partie terminée
-insère une ligne dans `game_history` (clé anti-doublon `game_id` diffusée par
-`GameSession`) : aucune écriture n'a lieu en mode invité. L'inscription est
-ouverte ; la connexion Google n'est pas encore câblée, la procédure est dans
-`SUPABASE.md`.
+retire les éléments de compte et le tableau de statistiques, et ne charge
+aucune bibliothèque. Avec la configuration, l'accueil affiche **Se connecter**
+et **Créer un compte** en haut à droite ; la modale propose aussi
+**Mot de passe oublié** (lien email, puis écran « Nouveau mot de passe »).
+Une session reste ouverte d'une visite à l'autre, le prénom du compte
+pré-remplit les champs de jeu, et les comptes connectés voient leurs
+statistiques principales sur l'accueil ainsi que **Profil**, **Mes parties**
+et **Déconnexion**. Chaque partie terminée insère une ligne dans
+`game_history` (clé anti-doublon `game_id` diffusée par `GameSession`) :
+aucune écriture n'a lieu en mode invité. L'inscription est ouverte ; la
+connexion Google n'est pas encore câblée, la procédure est dans `SUPABASE.md`.
 
 Après quatre passes, `donne_annulee` dure 1,4 s pour ramasser les cartes au
 centre ; la donne suivante commence en phase `dealing` pendant 1,4 s avant

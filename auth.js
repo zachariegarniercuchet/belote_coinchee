@@ -56,6 +56,8 @@
   function hideAccountArea() {
     const area = byId("auth-area");
     if (area) area.classList.add("hidden");
+    const dashboard = byId("home-account-dashboard");
+    if (dashboard) dashboard.classList.add("hidden");
   }
 
   // Sans Supabase configuré, on ne montre strictement aucune trace de compte.
@@ -225,16 +227,21 @@
     function renderAccount() {
       const area = byId("auth-area");
       if (!area) return;
+      const dashboard = byId("home-account-dashboard");
+      if (dashboard) dashboard.classList.remove("hidden");
       if (!session) {
         area.innerHTML =
           '<div class="auth-guest">' +
-          '<span class="auth-guest-text">Invité · aucun compte requis</span>' +
-          '<button type="button" id="btn-auth-open" class="auth-chip auth-chip-primary">Connexion</button>' +
-          "</div>" +
-          '<span class="auth-hint">Connecte-toi pour conserver ton historique de parties.</span>';
+          '<span class="auth-guest-text">Déjà joueur ?</span>' +
+          '<button type="button" id="btn-auth-open" class="auth-chip">Se connecter</button>' +
+          '<button type="button" id="btn-auth-signup" class="auth-chip auth-chip-primary">Créer un compte</button>' +
+          "</div>";
         area.classList.remove("hidden");
         const open = byId("btn-auth-open");
         if (open) open.onclick = () => openAuth("login");
+        const signup = byId("btn-auth-signup");
+        if (signup) signup.onclick = () => openAuth("signup");
+        refreshHomeDashboard();
         return;
       }
       const label = displayName();
@@ -253,6 +260,7 @@
       const logout = byId("btn-logout");
       if (logout) logout.onclick = signOut;
       prefillName(label);
+      refreshHomeDashboard();
     }
 
     async function signOut() {
@@ -722,6 +730,56 @@
       return { rows: rows };
     }
 
+    let homeDashboardRequest = 0;
+    async function refreshHomeDashboard() {
+      const message = byId("home-account-message");
+      const statsPanel = byId("home-account-stats");
+      if (!message || !statsPanel) return;
+      const request = ++homeDashboardRequest;
+      if (!session) {
+        message.textContent = "Connecte-toi pour retrouver tes résultats et tes statistiques sur tous tes appareils.";
+        statsPanel.classList.add("hidden");
+        return;
+      }
+
+      statsPanel.classList.add("hidden");
+      message.textContent = "Chargement de tes statistiques…";
+      const userId = session.user && session.user.id;
+      let result;
+      try {
+        result = await fetchGames(true);
+        if (result.error) {
+          const detail = (result.error.message || "") + " " + (result.error.code || "");
+          if (/deal_summaries|PGRST100|parse/i.test(detail)) result = await fetchGames(false);
+        }
+      } catch (error) {
+        if (request === homeDashboardRequest && session && session.user.id === userId) {
+          message.textContent = "Impossible de charger tes statistiques pour le moment.";
+          console.warn("[auth] statistiques du tableau de bord indisponibles :", error);
+        }
+        return;
+      }
+      if (request !== homeDashboardRequest || !session || session.user.id !== userId) return;
+      if (result.error) {
+        message.textContent = humanError(result.error);
+        return;
+      }
+
+      const stats = computeStats(result.rows || []);
+      byId("home-stat-games").textContent = String(stats.games);
+      byId("home-stat-wins").textContent = String(stats.wins);
+      byId("home-stat-rate").textContent = pctText(stats.wins, stats.decided);
+      const difference = stats.pointsFor - stats.pointsAgainst;
+      byId("home-stat-difference").textContent =
+        "Différentiel de points : " + (difference > 0 ? "+" : "") + difference;
+      byId("home-stat-difference").classList.toggle("positive", difference > 0);
+      byId("home-stat-difference").classList.toggle("negative", difference < 0);
+      message.textContent = stats.games
+        ? "Bienvenue, " + displayName() + " ! Voici ton bilan."
+        : "Aucune partie terminée pour l’instant. Tes résultats apparaîtront ici.";
+      statsPanel.classList.remove("hidden");
+    }
+
     async function openProfile() {
       ensureProfileOverlay();
       const body = byId("profile-body");
@@ -858,7 +916,10 @@
       attempts.set(gameId, tries);
       const { error } = await client.from("game_history").insert(row);
       // 23505 : déjà enregistrée (contrainte unique player_id + game_id).
-      if (!error || error.code === "23505") return;
+      if (!error || error.code === "23505") {
+        if (!error && session) refreshHomeDashboard();
+        return;
+      }
       console.warn("[auth] partie non enregistrée :", error.message);
       // Deux ou trois diffusion sont émises en fin de partie : on autorise
       // une nouvelle tentative, sans boucle infinie en cas d'erreur RLS.
