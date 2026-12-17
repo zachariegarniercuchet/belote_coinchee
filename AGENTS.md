@@ -779,8 +779,9 @@ et **Créer un compte** en haut à droite ; la modale propose aussi
 **Mot de passe oublié** (lien email, puis écran « Nouveau mot de passe »).
 Une session reste ouverte d'une visite à l'autre, le prénom du compte
 pré-remplit les champs de jeu, et les comptes connectés voient leurs
-statistiques principales sur l'accueil ainsi que **Profil**, **Mes parties**
-et **Déconnexion**. Chaque partie terminée insère une ligne dans
+statistiques principales sur l'accueil ainsi que **Profil** et
+**Déconnexion**. Le profil inclut les statistiques détaillées et l'historique.
+Chaque partie terminée insère une ligne dans
 `game_history` (clé anti-doublon `game_id` diffusée par `GameSession`) :
 aucune écriture n'a lieu en mode invité. L'inscription est ouverte ; la
 connexion Google n'est pas encore câblée, la procédure est dans `SUPABASE.md`.

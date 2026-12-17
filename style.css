@@ -1044,7 +1044,7 @@ input::placeholder { color: rgba(247,241,227,.4); }
 
 /* Les modales interactives et le récapitulatif capturent leurs interactions. */
 .overlay.interactive, .overlay.interactive .overlay-box { pointer-events: auto; }
-#auth-overlay .overlay-box, #history-overlay .overlay-box { max-height: calc(100dvh - 40px); overflow-y: auto; }
+#auth-overlay .overlay-box { max-height: calc(100dvh - 40px); overflow-y: auto; }
 .auth-tabs { display: flex; gap: 8px; margin-bottom: 4px; }
 .auth-tab {
   flex: 1;
@@ -1056,7 +1056,7 @@ input::placeholder { color: rgba(247,241,227,.4); }
   font-weight: 600;
 }
 .auth-tab.active { background: var(--gold); color: var(--ink); }
-.auth-box label, .history-box label {
+.auth-box label {
   display: block;
   font-size: 12px;
   opacity: .75;
@@ -1068,16 +1068,6 @@ input::placeholder { color: rgba(247,241,227,.4); }
 .auth-message.error { background: rgba(240,139,139,.16); color: #f3b9b9; }
 .auth-message.info { background: rgba(127,216,166,.14); color: #a9e6c6; }
 .auth-box .btn { margin-top: 12px; }
-.history-box { max-width: 420px; }
-.history-stats {
-  display: flex;
-  justify-content: space-around;
-  gap: 8px;
-  margin: 2px 0 14px;
-  font-size: 12px;
-  opacity: .85;
-}
-.history-stats b { display: block; font-size: 19px; color: var(--gold-light); }
 .history-list { display: grid; gap: 8px; max-height: 46dvh; overflow-y: auto; text-align: left; }
 .history-item {
   display: flex;
@@ -1518,8 +1508,7 @@ input:focus, select:focus { outline: 3px solid rgba(52, 116, 90, .15); border-co
 .auth-box label, .history-box label { color: #4d5e53; opacity: 1; }
 .auth-message.error { background: #fff0ef; color: #a13d3d; }
 .auth-message.info { background: #eaf5ee; color: #28664d; }
-.history-stats { color: #66746b; }
-.history-stats b, .profile-kpi b, .profile-table tfoot td, .profile-line b { color: #28664d; }
+.profile-kpi b, .profile-table tfoot td, .profile-line b { color: #28664d; }
 .history-item { border-color: #e4eae6; background: #f7f9f7; }
 .history-item .hist-when { color: #79867e; opacity: 1; }
 .history-item .hist-meta.history-win { color: #28714f; }

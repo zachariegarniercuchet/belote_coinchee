@@ -250,13 +250,12 @@
         '<div class="auth-user-row">' +
         '<span class="auth-user-name" title="' + escapeHtml(email) + '">' + escapeHtml(label) + "</span>" +
         '<button type="button" id="btn-profile" class="auth-chip">Profil</button>' +
-        '<button type="button" id="btn-history" class="auth-chip">Mes parties</button>' +
         '<button type="button" id="btn-logout" class="auth-chip">Déconnexion</button>' +
         "</div>";
       const profile = byId("btn-profile");
       if (profile) profile.onclick = openProfile;
-      const history = byId("btn-history");
-      if (history) history.onclick = openHistory;
+      const homeProfile = byId("btn-home-profile");
+      if (homeProfile) homeProfile.onclick = openProfile;
       const logout = byId("btn-logout");
       if (logout) logout.onclick = signOut;
       prefillName(label);
@@ -515,27 +514,6 @@
       );
     }
 
-    function renderHistory(rows) {
-      const stats = byId("history-stats");
-      const list = byId("history-list");
-      const decided = rows.filter(row => row.my_team !== null && row.my_team !== undefined);
-      const wins = decided.filter(row => Number(row.winner_team) === Number(row.my_team)).length;
-      if (stats) {
-        stats.innerHTML =
-          "<div><b>" + rows.length + "</b>parties</div>" +
-          "<div><b>" + wins + "</b>victoires</div>" +
-          "<div><b>" + (decided.length - wins) + "</b>défaites</div>";
-      }
-      if (!list) return;
-      if (!rows.length) {
-        list.innerHTML =
-          '<p class="history-empty">Aucune partie enregistrée pour l\'instant. ' +
-          "Ta prochaine partie terminée s'affichera ici, sur n'importe quel appareil.</p>";
-        return;
-      }
-      list.innerHTML = rows.map(historyItem).join("");
-    }
-
     // ----------------------------------------------------------------
     // Fiche de profil : statistiques agrégées sur toutes les parties du
     // compte connecté, plus l'historique. Jamais affichée en invité.
@@ -787,45 +765,23 @@
       if (nameEl) nameEl.textContent = displayName();
       if (body) body.innerHTML = '<p class="history-empty">Chargement…</p>';
       toggle("profile-overlay", true);
-      let result = await fetchGames(true);
-      if (result.error) {
-        // Repli si la sélection de chemin JSON n'est pas supportée : on
-        // récupère quand même l'historique, sans les statistiques de contrats.
-        const detail = (result.error.message || "") + " " + (result.error.code || "");
-        if (/deal_summaries|PGRST100|parse/i.test(detail)) result = await fetchGames(false);
-      }
-      if (result.error) {
-        if (body) body.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(result.error)) + "</p>";
-        return;
-      }
-      renderProfile(result.rows || []);
-    }
-
-    async function openHistory() {
-      toggle("history-overlay", true);
-      const stats = byId("history-stats");
-      const list = byId("history-list");
-      if (stats) stats.textContent = "Chargement…";
-      if (list) list.innerHTML = "";
-      const { data, error } = await client
-        .from("game_history")
-        .select("played_at, room_code, target_score, donne_count, score_a, score_b, winner_team, my_team")
-        .order("played_at", { ascending: false })
-        .limit(50);
-      if (error) {
-        if (stats) stats.textContent = "";
-        if (list) {
-          list.innerHTML =
-            '<p class="history-empty">' + escapeHtml(humanError(error)) + "</p>";
+      try {
+        let result = await fetchGames(true);
+        if (result.error) {
+          // Repli si la sélection de chemin JSON n'est pas supportée : on
+          // récupère quand même l'historique, sans les statistiques de contrats.
+          const detail = (result.error.message || "") + " " + (result.error.code || "");
+          if (/deal_summaries|PGRST100|parse/i.test(detail)) result = await fetchGames(false);
         }
-        return;
+        if (result.error) {
+          if (body) body.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(result.error)) + "</p>";
+          return;
+        }
+        renderProfile(result.rows || []);
+      } catch (error) {
+        if (body) body.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(error)) + "</p>";
+        console.warn("[auth] profil indisponible :", error);
       }
-      renderHistory(data || []);
-    }
-
-    const closeHistoryButton = byId("btn-history-close");
-    if (closeHistoryButton) {
-      closeHistoryButton.addEventListener("click", () => toggle("history-overlay", false));
     }
 
     // ----------------------------------------------------------------

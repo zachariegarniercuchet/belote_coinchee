@@ -12,9 +12,9 @@ appareil.
   tard sur le même appareil, ces parties sont rattachées à son compte. Si
   Supabase est en panne, le jeu continue normalement.
 - **Connecté** : boutons **Se connecter** / **Créer un compte** en haut à
-  droite de l'accueil, puis **Profil**, **Mes parties** (historique) et
-  **Déconnexion**. Le prénom est pré-rempli et les statistiques principales
-  apparaissent sur l'accueil.
+  droite de l'accueil, puis **Profil** et **Déconnexion**. Le prénom est
+  pré-rempli ; les statistiques principales apparaissent sur l'accueil et
+  l'historique est intégré à la fiche **Profil**.
 
 Fichiers concernés : `auth.js` (identique dans les deux frontends),
 `index.html`, `style.css`, `server.py`, `game_session.py`, `supabase/setup.sql`.
@@ -142,7 +142,7 @@ node --check auth.js
 | --- | --- | --- |
 | Jouer, créer/rejoindre un salon | oui | oui |
 | Prénom mémorisé d'une visite à l'autre | non | oui (et réutilisé comme prénom de jeu) |
-| Parties terminées enregistrées | oui (anonymes, non consultables) | oui — bouton **Mes parties** |
+| Parties terminées enregistrées | oui (anonymes, non consultables) | oui — dans **Profil** |
 | Parties invité rattachées au compte à la connexion | — | oui (même appareil) |
 | Compte consultable depuis un autre appareil | — | oui |
 
@@ -153,8 +153,8 @@ A/B, vainqueur, siège et équipe du joueur, prénoms des quatre joueurs.
 ## Fiche de profil et statistiques
 
 Le bouton **Profil** n'apparaît que pour un compte connecté (jamais en invité).
-Il ouvre une fiche calculée sur **toutes** les parties du compte, alors que
-**Mes parties** n'affiche que les 50 plus récentes :
+Il ouvre une fiche calculée sur **toutes** les parties du compte, avec les 50
+plus récentes affichées dans l'historique :
 
 - parties jouées, victoires, taux de victoire ;
 - points marqués, points adverses et différentiel (somme des scores finaux des
@@ -223,4 +223,4 @@ son `user_id`, son prénom vient de Google.
 | « Historique non installé : lance supabase/setup.sql » | Le SQL n'a pas été exécuté, ou dans un autre projet. |
 | « Email non confirmé » | Confirmation activée : cliquer sur le lien reçu. Voir **Authentication → Logs** si le mail n'arrive pas. |
 | Lien de confirmation / réinitialisation refusé | Origine absente des **Redirect URLs** (étape 1). |
-| Aucune ligne dans **Mes parties** | Le joueur était invité, ou la partie n'est pas terminée (une ligne est écrite à la fin de la partie uniquement). |
+| Aucune ligne dans le **Profil** | Le joueur était invité, ou la partie n'est pas terminée (une ligne est écrite à la fin de la partie uniquement). |
