@@ -65,7 +65,7 @@
       panel.classList.add("hidden");
       return;
     }
-    message.textContent = "Reconnexion à la table " + roomCode + " avec le nom " + myName + "…";
+    message.textContent = "Connexion à la table " + roomCode + " (" + myName + ")…";
     panel.classList.remove("hidden");
   }
 
@@ -366,6 +366,13 @@
 
   document.getElementById("move-time").addEventListener("change", sendTimeControl);
   document.getElementById("total-time").addEventListener("change", sendTimeControl);
+  document.getElementById("target-score").addEventListener("change", () => {
+    if (!roomCode) return;
+    socket.emit("set_target_score", {
+      code: roomCode,
+      target_score: parseInt(document.getElementById("target-score").value, 10),
+    });
+  });
 
   function renderSeats(state) {
     lastLobbyState = state;
@@ -849,7 +856,7 @@
     const notice = document.createElement("div");
     notice.className = "redeal-notice";
     notice.setAttribute("role", "status");
-    notice.textContent = collecting ? "Tout le monde passe — on ramasse !" : "Nouvelle distribution…";
+    notice.textContent = collecting ? "Tous les joueurs ont passé." : "Nouvelle distribution…";
     notice.style.left = center.x + "px";
     notice.style.top = center.y - height + "px";
     layer.appendChild(notice);

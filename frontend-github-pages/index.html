@@ -23,7 +23,7 @@
   <header class="site-header">
     <a class="brand-link" href="#" aria-label="Belote Coinchée, accueil">
       <span class="brand-mark" aria-hidden="true">♠</span>
-      <span class="brand-copy">Belote <strong>Coinchée</strong><small>La table est ouverte</small></span>
+      <span class="brand-copy">Belote <strong>Coinchée</strong></span>
     </a>
     <!-- Zone de compte (auth.js) : invisible tant que Supabase n'est pas configuré. -->
     <div id="auth-area" class="auth-area hidden"></div>
@@ -31,64 +31,50 @@
 
   <div class="home-layout">
     <main class="home-main">
-      <div class="home-intro">
-        <p class="eyebrow">Belote coinchée en ligne</p>
-        <h1>À vous de jouer.</h1>
-        <p>Retrouve tes amis autour d’une table, ou rejoins une partie ouverte.</p>
-      </div>
-
       <div class="home-card">
         <div class="home-card-heading">
-          <div>
-            <h2>Prendre place</h2>
-            <p>Crée une table ou retrouve tes partenaires avec un code.</p>
-          </div>
-          <span class="home-card-icon" aria-hidden="true">♣</span>
+          <h1>Partie</h1>
         </div>
 
         <div class="tabs">
-          <button class="tab-btn active" data-tab="join">Rejoindre une table</button>
-          <button class="tab-btn" data-tab="create">Créer une table</button>
+          <button class="tab-btn active" data-tab="join">Rejoindre</button>
+          <button class="tab-btn" data-tab="create">Créer un salon</button>
         </div>
 
         <div id="tab-join" class="tab-panel">
-          <label for="join-name">Ton prénom</label>
-          <input id="join-name" type="text" placeholder="Ex. Camille" maxlength="20" autocomplete="given-name">
+          <label for="join-name">Prénom</label>
+          <input id="join-name" type="text" placeholder="Camille" maxlength="20" autocomplete="given-name">
           <label for="join-code">Code du salon</label>
-          <input id="join-code" type="text" placeholder="Ex. K7QM" maxlength="4" autocomplete="off"
+          <input id="join-code" type="text" placeholder="K7QM" maxlength="4" autocomplete="off"
                  style="text-transform:uppercase">
           <button id="btn-join" class="btn btn-primary">Rejoindre le salon</button>
-          <p class="home-guest-note">Entre ton prénom et le code du salon pour rejoindre la partie.</p>
         </div>
 
         <div id="tab-create" class="tab-panel hidden">
-          <label for="create-name">Ton prénom</label>
-          <input id="create-name" type="text" placeholder="Ex. Camille" maxlength="20" autocomplete="given-name">
-          <label>Visibilité du salon</label>
+          <label for="create-name">Prénom</label>
+          <input id="create-name" type="text" placeholder="Camille" maxlength="20" autocomplete="given-name">
+          <label>Visibilité</label>
           <div class="visibility-picker">
             <label class="vis-option">
               <input type="radio" name="room-visibility" value="public" checked>
-              <span class="vis-option-text"><b>Public</b><small>Visible par les joueurs</small></span>
+              <span class="vis-option-text"><b>Public</b><small>Visible dans l’annuaire</small></span>
             </label>
             <label class="vis-option">
               <input type="radio" name="room-visibility" value="private">
-              <span class="vis-option-text"><b>Privé</b><small>Sur invitation par code</small></span>
+              <span class="vis-option-text"><b>Privé</b><small>Accès par code uniquement</small></span>
             </label>
           </div>
-          <button id="btn-create" class="btn btn-primary">Créer un nouveau salon</button>
+          <button id="btn-create" class="btn btn-primary">Créer le salon</button>
         </div>
       </div>
 
       <div id="public-card" class="public-card">
         <div class="public-card-head">
-          <div>
-            <p class="eyebrow">En direct</p>
-            <h2 class="public-card-title">Tables publiques</h2>
-          </div>
-          <span class="live-dot" aria-label="Liste des salons publics"></span>
+          <h2 class="public-card-title">Parties publiques</h2>
+          <span class="live-dot" aria-label="Liste des parties publiques"></span>
         </div>
         <div id="public-rooms" class="public-rooms"></div>
-        <p id="public-empty" class="hint">Aucune table ouverte pour l’instant. Crée la première !</p>
+        <p id="public-empty" class="hint">Aucune partie publique.</p>
       </div>
     </main>
 
@@ -97,11 +83,10 @@
         <div class="home-panel-heading">
           <span class="panel-icon" aria-hidden="true">♛</span>
           <div>
-            <p class="eyebrow">Espace joueur</p>
-            <h2 id="home-dashboard-title">Tes statistiques</h2>
+            <h2 id="home-dashboard-title">Statistiques</h2>
           </div>
         </div>
-        <p id="home-account-message" class="home-panel-copy">Connecte-toi pour retrouver tes résultats et tes statistiques sur tous tes appareils.</p>
+        <p id="home-account-message" class="home-panel-copy">Connecte-toi pour enregistrer tes parties et les retrouver sur tous tes appareils.</p>
         <div id="home-account-stats" class="home-account-stats hidden">
           <div class="dashboard-kpis">
             <div><b id="home-stat-games">—</b><span>parties</span></div>
@@ -109,7 +94,7 @@
             <div><b id="home-stat-rate">—</b><span>de victoires</span></div>
           </div>
           <p id="home-stat-difference" class="home-stat-difference"></p>
-          <button id="btn-home-profile" class="btn btn-secondary" type="button">Voir mon profil complet</button>
+          <button id="btn-home-profile" class="btn btn-secondary" type="button">Profil complet</button>
         </div>
       </section>
 
@@ -117,16 +102,10 @@
         <div class="home-panel-heading">
           <span class="panel-icon" aria-hidden="true">⟳</span>
           <div>
-            <p class="eyebrow">Reprise</p>
-            <h2>Ta table</h2>
+            <h2>Partie en cours</h2>
           </div>
         </div>
         <p id="home-resume-message" class="home-panel-copy"></p>
-      </section>
-
-      <section class="home-trust">
-        <span aria-hidden="true">✓</span>
-        <p><strong>Une table à ton image</strong><br>Invite tes proches dans un salon privé ou ouvre la partie aux joueurs.</p>
       </section>
     </aside>
   </div>
@@ -138,7 +117,7 @@
     <header class="site-header lobby-site-header">
       <a class="brand-link" href="#" aria-label="Belote Coinchée">
         <span class="brand-mark" aria-hidden="true">♠</span>
-        <span class="brand-copy">Belote <strong>Coinchée</strong><small>Salon de jeu</small></span>
+        <span class="brand-copy">Belote <strong>Coinchée</strong></span>
       </a>
       <button id="btn-leave-lobby" class="btn btn-ghost lobby-exit">Quitter le salon</button>
     </header>
@@ -157,8 +136,7 @@
         <p id="lobby-spectators" class="spectator-line hidden" role="status"></p>
 
         <div class="lobby-section-heading">
-          <h1>Joueurs autour de la table</h1>
-          <p>Installez-vous, puis lancez la partie.</p>
+          <h1>Joueurs</h1>
         </div>
         <div id="seats" class="seats"></div>
       </main>
@@ -166,8 +144,7 @@
       <aside class="lobby-sidebar">
         <div class="lobby-settings">
           <div class="lobby-section-heading">
-            <h2>Paramètres de la partie</h2>
-            <p>Choisissez les règles avant de commencer.</p>
+            <h2>Paramètres</h2>
           </div>
           <label class="row">
             Score cible
@@ -186,12 +163,12 @@
             Temps total par joueur
             <select id="total-time" aria-label="Temps total accordé à chaque joueur"></select>
           </label>
-          <p class="hint small">Illimité par défaut. Si un joueur dépasse son temps
-            par coup, le bot par défaut joue le coup à sa place ; s'il épuise son
-            temps total, il passe spectateur et le bot termine la partie à sa place.</p>
+          <p class="hint small">Illimité par défaut. En cas de dépassement du temps
+            par coup, le bot par défaut joue le coup ; si le temps total est épuisé,
+            le siège est confié au bot.</p>
           <label class="row checkbox-row">
             <input type="checkbox" id="fill-bots" checked>
-            Compléter les sièges vides avec les bots choisis ci-dessous (pour tester seul·e)
+            Compléter les sièges vides avec les bots sélectionnés
           </label>
         </div>
 

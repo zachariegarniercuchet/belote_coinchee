@@ -459,6 +459,19 @@ def on_set_bot(data):
         _emit_lobby_update(room)
 
 
+@socketio.on("set_target_score")
+def on_set_target_score(data):
+    """Le lobby choisit le score cible de la partie."""
+    room = rooms.get((data or {}).get("code"))
+    if not room:
+        return
+    # Rediffusion systématique : une valeur refusée (hors preset, partie
+    # lancée) fait revenir le sélecteur du demandeur au choix réel.
+    room.set_target_score((data or {}).get("target_score"))
+    room.touch()
+    _emit_lobby_update(room)
+
+
 @socketio.on("set_time_control")
 def on_set_time_control(data):
     """Le lobby choisit l'échiquier de temps : temps par coup et temps total."""

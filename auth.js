@@ -268,7 +268,7 @@
         toast(humanError(error));
         return;
       }
-      toast("Déconnecté — tu joues en invité.");
+      toast("Déconnecté. Mode invité.");
     }
 
     // ----------------------------------------------------------------
@@ -715,7 +715,7 @@
       if (!message || !statsPanel) return;
       const request = ++homeDashboardRequest;
       if (!session) {
-        message.textContent = "Connecte-toi pour retrouver tes résultats et tes statistiques sur tous tes appareils.";
+        message.textContent = "Connecte-toi pour enregistrer tes parties et les retrouver sur tous tes appareils.";
         statsPanel.classList.add("hidden");
         return;
       }
@@ -753,8 +753,8 @@
       byId("home-stat-difference").classList.toggle("positive", difference > 0);
       byId("home-stat-difference").classList.toggle("negative", difference < 0);
       message.textContent = stats.games
-        ? "Bienvenue, " + displayName() + " ! Voici ton bilan."
-        : "Aucune partie terminée pour l’instant. Tes résultats apparaîtront ici.";
+        ? "Statistiques de " + displayName() + "."
+        : "Aucune partie terminée.";
       statsPanel.classList.remove("hidden");
     }
 

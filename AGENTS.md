@@ -233,10 +233,11 @@ Tests de l'automatisme web (avec les dépendances de `requirements.txt`) :
   sessions utilisent des verrous. Vérifier la synchronisation pour les attentes,
   reconnexions, fins de donne et changements de session.
 - Les événements principaux sont `create_room` (avec `visibility`),
-  `join_lobby`, `take_seat`, `leave_seat`, `set_bot`, `start_game`,
-  `bid_choice`, `play_card`, `request_state`, `dismiss_recap`, `new_game`,
-  `list_public_rooms` et `request_takeover`. Les clients reçoivent notamment
-  `lobby_update`, `state_update`, `public_rooms` et `error_message`.
+  `join_lobby`, `take_seat`, `leave_seat`, `set_bot`, `set_target_score`,
+  `set_time_control`, `start_game`, `bid_choice`, `play_card`,
+  `request_state`, `dismiss_recap`, `new_game`, `list_public_rooms` et
+  `request_takeover`. Les clients reçoivent notamment `lobby_update`,
+  `state_update`, `public_rooms` et `error_message`.
 - Préserver les identifiants échangés : carte sous la forme `VALET_PIQUE`,
   index d'enchère issu de la liste légale courante, clés de sièges/équipes
   converties en chaînes dans les objets JSON, jeton d'onglet `token` joint à
@@ -547,6 +548,10 @@ l'import. Ne jamais purger un salon joué : `GameSession.stop()` n'est jamais
 appelé et `_wait_for_choice` attend sans timeout, un arrêt laisserait un
 thread orphelin.
 
+Le score cible (`#target-score`) est enregistré dans le salon via
+`set_target_score` avant le démarrage, avec la liste blanche
+`TARGET_SCORE_PRESETS` (500, 1000, 1500, 2000), et diffusé dans
+`lobby_state` : modifier un autre réglage ne le réinitialise pas.
 L'échiquier de temps se règle dans le salon, à côté du score cible, et vaut
 pour toute la partie : deux sélecteurs (`#move-time`, `#total-time`) envoient
 `set_time_control`, et les options sont construites depuis les presets du

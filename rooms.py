@@ -33,6 +33,7 @@ NO_HUMAN_IDLE = 2 * 60 * 60   # salon marqué mais sans humain : 2 h
 # côté client : le sélecteur du lobby est construit à partir d'ici.
 MOVE_TIME_PRESETS = (0, 10, 20, 30, 45, 60, 90)
 TOTAL_TIME_PRESETS = (0, 120, 300, 600, 900, 1200, 1800)
+TARGET_SCORE_PRESETS = (500, 1000, 1500, 2000)
 
 
 def _preset_or_none(value, presets) -> int | None:
@@ -134,6 +135,17 @@ class Room:
             if not is_valid_bot(bot_id):
                 return False
             self.bot_choices[seat_key] = bot_id
+            return True
+
+    def set_target_score(self, value) -> bool:
+        """Choisit le score cible du salon avant le démarrage de la partie."""
+        score = _preset_or_none(value, TARGET_SCORE_PRESETS)
+        if score is None:
+            return False
+        with self.lock:
+            if self.game_session is not None and not self.game_session.finished:
+                return False  # partie en cours : réglages verrouillés
+            self.target_score = score
             return True
 
     def set_time_control(self, move_seconds, total_seconds) -> bool:
@@ -258,6 +270,7 @@ class Room:
                     for s, seat in self.seats.items()
                 },
                 "target_score": self.target_score,
+                "target_score_presets": list(TARGET_SCORE_PRESETS),
                 "move_time_limit": self.move_time_limit,
                 "total_time_limit": self.total_time_limit,
                 "move_time_presets": list(MOVE_TIME_PRESETS),

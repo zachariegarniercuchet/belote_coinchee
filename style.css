@@ -1312,7 +1312,7 @@ input::placeholder { color: rgba(247,241,227,.4); }
 }
 .home-card { padding: clamp(20px, 3vw, 30px); }
 .home-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.home-card-heading h2, .home-panel h2, .lobby-section-heading h1, .lobby-section-heading h2 {
+.home-card-heading h1, .home-card-heading h2, .home-panel h2, .lobby-section-heading h1, .lobby-section-heading h2 {
   margin: 0;
   color: #20312b;
   font-size: 19px;
@@ -1545,7 +1545,7 @@ input:focus, select:focus { outline: 3px solid rgba(52, 116, 90, .15); border-co
   .home-intro > p:last-child { font-size: 14px; }
   .home-sidebar { grid-template-columns: minmax(0, 1fr); padding-top: 0; }
   .home-card { padding: 20px 17px; }
-  .home-card-heading h2 { font-size: 18px; }
+  .home-card-heading h1, .home-card-heading h2 { font-size: 18px; }
   .public-card { margin-top: 16px; padding: 18px 16px; }
   .public-room { flex-wrap: wrap; }
   .public-room-meta { width: 100%; margin-left: 0; text-align: left; }
