@@ -524,12 +524,36 @@ class GameSession:
                 self._recap_closed.set()
 
     def dismiss_recap(self, seat):
+        removed = False
         with self._lock:
             if seat not in self._recap_pending_seats:
                 return
             self._recap_pending_seats.remove(seat)
+            removed = True
             if not self._recap_pending_seats:
                 self._recap_closed.set()
+        # Prévenir les autres joueurs que ce siège a validé le récapitulatif.
+        if removed:
+            self.broadcast()
+
+    def _recap_pending_names(self):
+        """{siège: prénom} des joueurs qui n'ont pas encore validé le récapitulatif."""
+        if self.ctx.phase != "donne_end" or self.game.finished:
+            return {}
+        with self._lock:
+            pending = sorted(
+                self._recap_pending_seats,
+                key=lambda seat: (1 if seat == "board" else 0, seat if isinstance(seat, int) else 0),
+            )
+        result = {}
+        with self.room.lock:
+            for seat in pending:
+                slot = self.room.seats.get(seat)
+                name = slot.name if slot is not None else None
+                if not name:
+                    name = "Plateau" if seat == "board" else "Joueur " + str(seat + 1)
+                result[str(seat)] = name
+        return result
 
     def sleep(self, seconds: float):
         end = time.time() + seconds
@@ -896,6 +920,7 @@ class GameSession:
             "waiting_seat_name": (
                 self.room.seats[ctx.waiting_seat].name if ctx.waiting_seat is not None else None
             ),
+            "recap_pending": self._recap_pending_names(),
             # Échiquier de temps de la salle : secondes, 0 = illimité. `clocks`
             # ne contient que les sièges humains ; `turn_deadline` est un
             # instant serveur (voir `server_time` pour en dériver le décompte).

@@ -1041,6 +1041,25 @@
       tricksInfo.appendChild(span);
       updateTurnClock(span, state);
     }
+    updateTricksWaitingStatus(state);
+  }
+
+  function updateTricksWaitingStatus(state) {
+    const info = document.getElementById("tricks-info");
+    if (!info) return;
+    const existing = document.getElementById("recap-waiting-status");
+    const text = state && dismissedDonneNumber === state.donne_number
+      ? recapWaitingText(state) : "";
+    if (!text) {
+      if (existing) existing.remove();
+      return;
+    }
+    const span = existing || document.createElement("span");
+    span.id = "recap-waiting-status";
+    span.className = "recap-waiting-status";
+    span.setAttribute("role", "status");
+    span.textContent = " · " + text;
+    if (!existing) info.appendChild(span);
   }
 
   // Horloges affichées : recalculées en continu à partir de l'échéance serveur,
@@ -1701,6 +1720,30 @@
     }
   });
 
+  function recapWaitingNames(state) {
+    const pending = state.recap_pending || {};
+    const viewer = state.your_seat === "board" ? "board"
+      : (Number.isInteger(state.your_seat) ? String(state.your_seat) : null);
+    return Object.entries(pending)
+      .filter(([key]) => key !== viewer)
+      .map(([, name]) => name)
+      .filter(Boolean);
+  }
+
+  function recapWaitingText(state) {
+    if (!state || state.phase !== "donne_end" || isFinalRecap(state)) return "";
+    const names = recapWaitingNames(state);
+    return names.length ? "En attente de : " + names.join(", ") + "…" : "";
+  }
+
+  function updateRecapWaiting(state) {
+    const el = document.getElementById("recap-waiting");
+    if (!el) return;
+    const text = recapWaitingText(state);
+    el.textContent = text;
+    el.classList.toggle("hidden", !text);
+  }
+
   function renderDonneRecap(state) {
     const overlay = document.getElementById("donne-recap");
     if (claimVisible(state)) {
@@ -1788,7 +1831,8 @@
             '<button id="btn-new-game" class="btn btn-primary"' +
             (recapState.game_over ? "" : " disabled") + ">Retour au salon</button>"
           : '<p class="recap-hint">Touchez les points pour voir le détail (plis, dix de der, belote).</p>' +
-            '<button id="btn-continue-donne" class="btn btn-primary" type="button">Donne suivante</button>');
+            '<button id="btn-continue-donne" class="btn btn-primary" type="button">Donne suivante</button>' +
+            '<p id="recap-waiting" class="recap-waiting hidden" role="status"></p>');
       content.querySelectorAll(".pts-toggle").forEach(el => {
         el.addEventListener("click", ev => {
           ev.stopPropagation();
@@ -1807,6 +1851,7 @@
     } else if (!recapState || dismissedDonneNumber === recapDonneNumber) {
       overlay.classList.add("hidden");
     }
+    if (!overlay.classList.contains("hidden")) updateRecapWaiting(state);
   }
 
   document.addEventListener("click", event => {
@@ -1822,6 +1867,7 @@
       dismissedDonneNumber = recapDonneNumber;
       socket.emit("dismiss_recap", { code: roomCode });
       document.getElementById("donne-recap").classList.add("hidden");
+      updateTricksWaitingStatus(lastRenderedState);
     }
   });
 

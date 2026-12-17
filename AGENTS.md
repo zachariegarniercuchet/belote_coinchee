@@ -739,6 +739,10 @@ Il reste ouvert sur les clics ordinaires, y compris sur les téléphones en mode
 manette ; le tablage reste consultable avant les scores sur le plateau.
 Le bouton de retour est activé une fois `game_over` reçu, lorsque la session
 est effectivement terminée et peut être libérée par `new_game`.
+Pendant `donne_end`, `recap_pending` expose les sièges humains qui n'ont pas
+encore validé le récapitulatif ; la session le rediffuse à chaque
+`dismiss_recap`. Le récapitulatif affiche « En attente de : … » avec les
+autres joueurs, et le plateau garde ce statut après la validation locale.
 
 Le bouton « Voir les mains et les plis » du récapitulatif ouvre une vue de
 consultation : quatre mains initiales autour d'un carré, regroupées par

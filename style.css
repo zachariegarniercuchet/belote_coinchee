@@ -1153,6 +1153,8 @@ input::placeholder { color: rgba(247,241,227,.4); }
 .score-history tfoot th { color: var(--gold-light); border-top: 1px solid var(--gold); font-size: 18px; }
 .score-caption { font-size: 11px; opacity: .6; margin-top: 3px; text-align: right; }
 .recap-hint { font-size: 11px; color: var(--gold-light); margin: 16px 0 0; }
+.recap-waiting { margin: 10px 0 0; font-size: 12px; line-height: 1.4; text-align: center; opacity: .8; }
+.recap-waiting.hidden { display: none; }
 
 #btn-hand-review { margin-top: 14px; width: 100%; pointer-events: auto; }
 #hand-review { z-index: 1100; }
