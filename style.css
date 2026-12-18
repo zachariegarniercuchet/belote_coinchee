@@ -1252,7 +1252,7 @@ input::placeholder { color: rgba(247,241,227,.4); }
   display: block;
   min-height: 100vh;
   min-height: 100dvh;
-  padding: 0 24px 48px;
+  padding: max(16px, env(safe-area-inset-top)) 24px 48px;
 }
 
 .site-header {
@@ -1264,6 +1264,8 @@ input::placeholder { color: rgba(247,241,227,.4); }
   justify-content: space-between;
   gap: 24px;
   border-bottom: 1px solid #e2e9e4;
+  position: relative;
+  z-index: 20;
 }
 
 .brand-link {
@@ -1386,10 +1388,16 @@ input:focus, select:focus { outline: 3px solid rgba(52, 116, 90, .15); border-co
 .auth-user-name::before { color: #34745a; }
 .auth-chip {
   padding: 8px 11px;
+  min-height: 44px;
   border-color: #dbe4de;
   background: #fff;
   color: #3c5145;
   white-space: nowrap;
+  box-sizing: border-box;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .auth-chip:hover { background: #f4f8f5; }
 .auth-chip-primary { border-color: #2f7455; background: #2f7455; color: #fff; }
@@ -1464,8 +1472,8 @@ input:focus, select:focus { outline: 3px solid rgba(52, 116, 90, .15); border-co
 
 #screen-lobby { min-height: 100vh; padding: 0 24px 48px; }
 .lobby-wrap { width: min(1200px, 100%); max-width: none; margin: 0 auto; }
-.lobby-site-header { margin-bottom: 28px; }
-.lobby-exit { width: auto; margin: 0; padding: 9px 13px; border: 1px solid #dce5df; color: #52635a; font-size: 13px; }
+.lobby-site-header { margin-bottom: 28px; position: relative; z-index: 20; }
+.lobby-exit { width: auto; margin: 0; padding: 9px 13px; min-height: 44px; border: 1px solid #dce5df; color: #52635a; font-size: 13px; box-sizing: border-box; pointer-events: auto; }
 .lobby-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, .75fr); align-items: start; gap: 24px; }
 .lobby-main, .lobby-sidebar { min-width: 0; }
 .lobby-header { border: 1px solid #e1e8e3; background: #fff; box-shadow: 0 6px 20px rgba(34,57,44,.05); }
@@ -1545,7 +1553,7 @@ input:focus, select:focus { outline: 3px solid rgba(52, 116, 90, .15); border-co
 }
 
 @media (max-width: 680px) {
-  #screen-home, #screen-lobby { padding: 0 16px 30px; }
+  #screen-home, #screen-lobby { padding: max(16px, env(safe-area-inset-top)) 16px 30px; }
   .home-layout, .lobby-layout { grid-template-columns: minmax(0, 1fr); margin-top: 20px; }
   .site-header { min-height: 68px; gap: 10px; }
   .brand-mark { width: 36px; height: 36px; border-radius: 10px; font-size: 21px; }

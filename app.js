@@ -769,6 +769,12 @@
 
   function renderGame(state) {
     lastRenderedState = state;
+    // Quand la donne suivante demarre (tous les sieges prets), fermer toute
+    // vue de consultation des mains/plis encore ouverte pour laisser la place
+    // a la nouvelle donne.
+    if (state.phase !== "donne_end") {
+      closeHandReview();
+    }
     // Décalage d'horloge : les échéances sont des instants serveur.
     if (typeof state.server_time === "number") {
       clockOffset = state.server_time - Date.now() / 1000;
