@@ -524,17 +524,25 @@ class GameSession:
                 self._recap_closed.set()
 
     def dismiss_recap(self, seat):
-        removed = False
+        """Bascule l'état prêt / pas prêt d'un siège sur le récapitulatif.
+
+        Quand tous les sièges occupés sont prêts, la donne suivante démarre.
+        Un siège peut repasser « pas prêt » tant que la donne suivante n'a pas
+        commencé ; cela évite qu'un joueur qui a validé trop tôt bloque les
+        autres et évite d'afficher le pli de la donne précédente avant que
+        tout le monde soit prêt en même temps.
+        """
+        if self.ctx.phase != "donne_end" or self.game.finished:
+            return
         with self._lock:
-            if seat not in self._recap_pending_seats:
-                return
-            self._recap_pending_seats.remove(seat)
-            removed = True
+            if seat in self._recap_pending_seats:
+                self._recap_pending_seats.remove(seat)  # le siège est prêt
+            else:
+                self._recap_pending_seats.add(seat)     # le siège n'est plus prêt
             if not self._recap_pending_seats:
                 self._recap_closed.set()
-        # Prévenir les autres joueurs que ce siège a validé le récapitulatif.
-        if removed:
-            self.broadcast()
+        # Prévenir les autres joueurs du changement d'état de ce siège.
+        self.broadcast()
 
     def _recap_pending_names(self):
         """{siège: prénom} des joueurs qui n'ont pas encore validé le récapitulatif."""
