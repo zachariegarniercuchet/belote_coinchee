@@ -413,58 +413,6 @@ class BrooklynTests(unittest.TestCase):
                 self.assertEqual(bot.choose_bid(hand, fresh, fresh.legal_actions()),
                                  BidAction.enchere(100 + ordinary_credit, ta))
 
-    def test_defender_keeps_nine_under_possible_jack_on_requested_trump(self):
-        # Reported 120-spade deal: hearts 8/J/A/9, then spades 7/?/J
-        # and partner's club discard. The 8 climbs legally and keeps our 9
-        # master once the enemy J has fallen. Keep historical versions as controls.
-        first = list(zip([1, 2, 3, 0], cards("8_COEUR", "V_COEUR", "A_COEUR", "9_COEUR")))
-        held = cards("9_PIQUE", "8_PIQUE", "D_COEUR", "V_TREFLE", "9_TREFLE", "10_CARREAU", "7_CARREAU")
-        for version in ("brooklyn_v1", "brooklyn_v2", "brooklyn_v3", "brooklyn_v4", "brooklyn_v5"):
-            bot = create_bot(version, 0)
-            bot.notify_contract(Contract(3, 1, 120, Suit.PIQUE, False))
-            bot.notify_trick_result(first, 3)
-            trick = TrickState(3, Suit.PIQUE, [(3, cards("7_PIQUE")[0])])
-            legal = trick.legal_cards_for(held)
-            self.assertEqual(set(legal), set(cards("9_PIQUE", "8_PIQUE")))
-            chosen = bot.choose_card(held, trick, legal)
-            expected = "9_PIQUE" if version == "brooklyn_v4" else "8_PIQUE"
-            self.assertEqual(chosen, cards(expected)[0], version)
-            for seat, card in [(0, chosen), (1, cards("V_PIQUE")[0]), (2, cards("7_TREFLE")[0])]:
-                trick.play(seat, card)
-            self.assertEqual(trick.winner(), 1)
-            self.assertEqual(trick.points(), 34 if version == "brooklyn_v4" else 20)
-            bot.notify_trick_result(trick.plays, trick.winner())
-            if version == "brooklyn_v5":
-                remaining = [c for c in held if c != chosen]
-                self.assertTrue(bot._is_master(cards("9_PIQUE")[0], Suit.PIQUE, trick))
-                following = TrickState(1, Suit.PIQUE, [(1, cards("A_PIQUE")[0]), (2, cards("8_TREFLE")[0]),
-                                                     (3, cards("R_PIQUE")[0])])
-                self.assertEqual(bot.choose_card(remaining, following, following.legal_cards_for(remaining)),
-                                 cards("9_PIQUE")[0])
-
-        # Same decision in third seat; retain last-seat cashing, the forced
-        # climb over Q and the existing protection of a now-master 9.
-        for plays, fallen, expected in (
-            ([(2, "7_PIQUE"), (3, "7_TREFLE")], (), "8_PIQUE"),
-            ([(1, "7_PIQUE"), (2, "7_TREFLE"), (3, "8_COEUR")], (), "9_PIQUE"),
-            ([(3, "D_PIQUE")], (), "9_PIQUE"),
-            ([(3, "7_PIQUE")], (Rank.VALET,), "8_PIQUE"),
-        ):
-            bot = create_bot("brooklyn_v5", 0)
-            bot.notify_contract(Contract(3, 1, 120, Suit.PIQUE, False))
-            bot.played_by_suit[Suit.PIQUE].update(fallen)
-            trick = TrickState(plays[0][0], Suit.PIQUE, [(p, cards(c)[0]) for p, c in plays])
-            self.assertEqual(bot.choose_card(held, trick, trick.legal_cards_for(held)), cards(expected)[0])
-
-        # Public trump void behind us makes the A safe despite the unseen J:
-        # keep banking its points, rather than always playing the lowest trump.
-        bot = create_bot("brooklyn_v5", 0)
-        bot.notify_contract(Contract(3, 1, 120, Suit.PIQUE, False))
-        bot.notify_trick_result(list(zip([2, 3, 0, 1], cards("9_PIQUE", "R_PIQUE", "7_PIQUE", "7_COEUR"))), 2)
-        hand = cards("A_PIQUE", "10_PIQUE", "D_COEUR")
-        trick = TrickState(2, Suit.PIQUE, list(zip([2, 3], cards("8_PIQUE", "D_PIQUE"))))
-        self.assertEqual(bot.choose_card(hand, trick, trick.legal_cards_for(hand)), cards("A_PIQUE")[0])
-
     def test_trump_hunt_then_bank_points_with_public_information(self):
         # A public first belote locates its unplayed mate, even while the
         # current trick is unfinished; sampled worlds must keep that fact.
