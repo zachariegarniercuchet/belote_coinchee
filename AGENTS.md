@@ -304,16 +304,18 @@ Le créateur choisit ces métadonnées. Les noms publics combinent prénom et
 famille (« Charles de Belote »), sans suffixe de version pour de Belote et Brooklyn ; les
 autres familles gardent leur suffixe. Ils sont identiques dans le catalogue,
 le salon et la partie. Les versions restent dans les métadonnées et le
-sélecteur pour distinguer les moteurs. Garder les identifiants API inchangés : l'ancien
-`random` devient West v1 (cowboys), `heuristic` Bohème v1 (bobos à bonnet),
-et `spark`/`spark_v1` à `spark_v3` de Belote v0 à v3 (aristos).
-Les bots historiques ont Zach pour auteur ; la famille Brooklyn (`brooklyn_v1`)
-est de David (Miles, Nora, Eli, Maya). Brooklyn hérite des enchères de Spark,
-mais son jeu de carte est indépendant : chasse à l'atout en attaque, points
-encaissés quand le pli paraît sûr, soutien au partenaire. Ne pas modifier
-les versions existantes ni le bot par défaut en ajustant cette famille.
-Ses portraits ne sont pas encore définis : quatre `None` dans `avatars`,
-images masquées par le frontend. Les étoiles restent purement indicatives.
+sélecteur pour distinguer les moteurs. Garder les identifiants API inchangés :
+`spark`/`spark_v1` à `spark_v3` sont de Belote v0 à v3 (aristos).
+Les bots historiques ont Zach pour auteur ; la famille Brooklyn (`brooklyn_v1`
+à `brooklyn_v5`) est de David (Miles, Nora, Eli, Maya), et Neuro (`neuro_v1`)
+est de Zach (Ada, Alan, Grace, Kurt, thème Machines). West (`random`) et
+Bohème (`heuristic`) sont archivés dans `ARCHIVED_BOTS` : leur code et leurs
+anciens portraits restent dans le dépôt, mais ils ne sont plus exposés par le
+catalogue, le sélecteur ou l'API, et un ancien id retombe sur le bot par défaut.
+Brooklyn hérite des enchères de Spark, mais son jeu de carte est indépendant :
+chasse à l'atout en attaque, points encaissés quand le pli paraît sûr, soutien
+au partenaire. Ne pas modifier les versions existantes ni le bot par défaut en
+ajustant cette famille. Les étoiles restent purement indicatives.
 Le jeu de carte partagé Brooklyn v1/v2/v3/v4 charge le partenaire avec les points
 susceptibles d'être perdus, pas simplement la carte de plus grande valeur.
 V1/v2/v3 gardent le jeu publié : en attaque, plus petit atout légal gagnant
@@ -470,16 +472,21 @@ le sélecteur et dans la fiche ⓘ. Les descriptions suivent le code réel :
 Spark/v1 à règles, v2 à simulations, v3 avec contraintes d'enchères et
 résolution exacte de chaque répartition simulée en fin de donne.
 
-Les 12 portraits originaux sont dans `frontend-github-pages/assets/bots/`,
-avec leurs prompts de génération. Une famille partage ses quatre portraits
-entre versions ; les identifiants de moteurs ne changent pas. Flask sert
-uniquement les fichiers référencés par le catalogue via `/assets/bots/<fichier>`
+Les 20 portraits (12 historiques, dont ceux de West et Bohème archivés, plus
+4 Brooklyn et 4 Neuro) sont dans `frontend-github-pages/assets/bots/`, avec
+leurs prompts ou paramètres de génération dans `prompts.json`. Une famille
+partage ses quatre portraits entre versions ; les identifiants de moteurs ne
+changent pas. Flask sert uniquement les fichiers référencés par le catalogue
+actif via `/assets/bots/<fichier>`
 (cache 24 h). La copie statique dispose des mêmes fichiers et peut charger
 les portraits sur son backend configuré. `GameSession.bot_profiles` fournit
 un profil par siège bot uniquement ; ne pas inférer les avatars des prénoms.
 Conserver les éléments images entre mises à jour identiques comme les bulles.
-Le salon utilise uniquement le sélecteur natif ; conserver les portraits des
-bots dans le salon, à table et dans la fiche ⓘ, sans galerie de sélection.
+Le salon utilise uniquement le sélecteur natif, sans case « compléter avec des
+bots » : les sièges vides sont toujours remplis par les bots sélectionnés au
+démarrage (`start_game` ne lit plus de drapeau `fill_bots`). Conserver les
+portraits des bots dans le salon, à table et dans la fiche ⓘ, sans galerie de
+sélection.
 Portraits au-dessus du nom : 48 px dans le salon, 22–30 px à table, 18 px en
 paysage compact ; coins très légèrement arrondis (4 px), jamais en cercle.
 Pas de photos de profil pour les joueurs humains à ce stade.
@@ -961,3 +968,28 @@ vérifie deux donnes passées, le donneur suivant, les phases, scores et états 
   second onglet portant le même jeton qui reprend le siège alors que la
   première connexion est encore vivante, « Quitter le salon » qui retourne
   à l'accueil en effaçant le salon mais pas le jeton, aucune erreur JS.
+
+## Mise à jour du 19 décembre 2026 — sièges vides, catalogue de bots et portraits
+
+- La case « Compléter les sièges vides avec les bots sélectionnés » a disparu
+  des deux frontends. `start_game` ne lit plus de drapeau `fill_bots` et
+  `GameSession` complète toujours les sièges vides avec les bots choisis dans
+  le salon ; `Room.players_ready()` et le message d'erreur associé ont été
+  retirés.
+- West (`random`) et Bohème (`heuristic`) sont archivés dans `ARCHIVED_BOTS` :
+  ils restent dans `classic.py` et leurs portraits restent sur disque, mais ne
+  figurent plus dans `/api/bots`, le sélecteur ou la CLI. Le catalogue actif se
+  limite à de Belote, Brooklyn et Neuro.
+- Portraits ajoutés pour Brooklyn (`brooklyn-miles/nora/eli/maya.png`, style
+  DiceBear Adventurer, CC BY 4.0 Lisa Wischofsky) et Neuro
+  (`neuro-ada/alan/grace/kurt.png`, style DiceBear Bottts, Pablo Stanley),
+  documentés dans `frontend-github-pages/assets/bots/README.md` et
+  `prompts.json`.
+- Tests : `test_lobby.py` (3, dont le démarrage sans case et la présence des
+  portraits), `test_game_export.py`, `test_declaration.py`,
+  `test_time_control.py`, `test_autoplay.py`, `test_claim.py`,
+  `test_hand_order.py`, `test_spectators.py`, `test_neuro_bot.py`,
+  `test_supabase_config.py`, `test_room_links.py` — OK ; `test_rules.py`
+  18/0 ; `test_card_play_rules.py` 17/0 ; `node --check` OK sur les quatre
+  fichiers JS. Vérification navigateur non faite ; la page servie et les routes
+  d'images ont été contrôlées avec le client de test Flask.

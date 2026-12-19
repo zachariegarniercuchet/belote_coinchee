@@ -148,15 +148,15 @@ Ouvrir ensuite `http://localhost:5000` sur l'ordinateur qui lance le serveur.
 Pour jouer depuis un téléphone sur le même Wi-Fi, ouvrir l'adresse réseau
 affichée par le serveur, par exemple `http://192.168.1.25:5000`.
 
-Pour tester seul, cocher **Compléter les sièges vides avec des bots**, prendre
-un siège, puis démarrer la partie. Pour jouer à plusieurs, chaque joueur ouvre
-l'adresse du serveur et rejoint le même code de salon. Le terminal doit rester
-ouvert pendant la partie.
+Pour tester seul, prendre un siège, choisir les bots des sièges restés libres,
+puis démarrer la partie : les sièges vides sont toujours complétés par les bots
+sélectionnés. Pour jouer à plusieurs, chaque joueur ouvre l'adresse du serveur
+et rejoint le même code de salon. Le terminal doit rester ouvert pendant la
+partie.
 
 Pour **observer quatre bots**, créer un salon, s'asseoir uniquement à la place
-**Plateau (écran partagé)**, laisser les quatre sièges joueurs libres, garder
-**Compléter les sièges vides avec des bots** coché, puis démarrer. Choisir les
-bots dans les sélecteurs du salon. Le plateau affiche le jeu et attend un clic
+**Plateau (écran partagé)**, laisser les quatre sièges joueurs libres, choisir
+les bots dans les sélecteurs du salon, puis démarrer. Le plateau affiche le jeu et attend un clic
 sur le récapitulatif entre les donnes ; en cas de tablage, cliquer d'abord sur
 **Voir les scores**.
 
@@ -288,9 +288,11 @@ python3 tests/test_rules.py
 ## Utiliser le moteur directement (pour vos futurs algorithmes)
 
 ```python
-from belote import Game, RandomBot, HeuristicBot
+from belote import Game
+from belote.bots import create_bot
 
-players = {0: HeuristicBot(0), 1: RandomBot(1), 2: HeuristicBot(2), 3: RandomBot(3)}
+players = {seat: create_bot("spark_v1" if seat % 2 == 0 else "spark_v3", seat)
+           for seat in range(4)}
 game = Game(players, target_score=1000)
 winner_team = game.play_until_end()
 print(game.cumulative_scores)
@@ -299,9 +301,11 @@ print(game.cumulative_scores)
 Tous les bots sont centralisés dans le package `belote/bots/`
 (`BOT_REGISTRY`, `list_bots()`, `create_bot(bot_id, seat, name)`) : c'est la
 seule chose à toucher pour brancher un nouveau bot — voir
-`belote/bots/README.md`. Sur le web, chaque siège vide du lobby propose un
-sélecteur de bot (catalogue exposé sur `GET /api/bots`), et la CLI propose
-aussi le choix du bot.
+`belote/bots/README.md`. Le catalogue actif regroupe de Belote, Brooklyn et
+Neuro ; West (`random`) et Bohème (`heuristic`) sont archivés dans
+`ARCHIVED_BOTS`, hors sélecteur et hors API. Sur le web, chaque siège vide du
+lobby propose un sélecteur de bot (catalogue exposé sur `GET /api/bots`), et
+la CLI propose aussi le choix du bot.
 
 Pour brancher un algorithme, il suffit d'implémenter la classe abstraite
 `belote.player.Player` :

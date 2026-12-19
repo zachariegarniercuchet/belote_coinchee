@@ -26,7 +26,7 @@ class GameExportTests(unittest.TestCase):
                 code = next(m["args"][0]["code"] for m in client.get_received()
                             if m["name"] == "room_created")
                 room = server.rooms.get(code)
-                session = GameSession(room, 5000, bot_ids={seat: "random" for seat in range(4)})
+                session = GameSession(room, 5000, bot_ids={seat: "spark_v1" for seat in range(4)})
                 room.game_session = session
                 session.sleep = Mock()
                 session.game.rng = random.Random(17)
@@ -91,7 +91,7 @@ class GameExportTests(unittest.TestCase):
 
                 deck = {card_id(card): card for card in full_deck()}
                 for deal in data["deals"]:
-                    self.assertEqual(deal["players"]["0"]["bot_id"], "random")
+                    self.assertEqual(deal["players"]["0"]["bot_id"], "spark_v1")
                     remaining = {int(seat): [deck[cid] for cid in cards]
                                  for seat, cards in deal["initial_hands"].items()}
                     self.assertEqual(len({c for hand in remaining.values() for c in hand}), 32)

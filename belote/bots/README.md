@@ -2,7 +2,7 @@
 
 | Fichier        | Contenu                                                              |
 |----------------|----------------------------------------------------------------------|
-| `classic.py`   | `RandomBot`, `HeuristicBot` — baselines sans apprentissage           |
+| `classic.py`   | `RandomBot`, `HeuristicBot` — baselines archivées, hors catalogue actif |
 | `spark.py`     | `SparkBot` — enchères calibrées + jeu contract-aware                 |
 | `spark_v1.py`  | `SparkBotV1` — version figée à règles et enchères calibrées          |
 | `spark_v2.py`  | `SparkBotV2` — simulations de répartitions possibles des cartes      |
@@ -11,6 +11,7 @@
 | `brooklyn_v2.py` | `BrooklynBotV2` — enchères de partenariat 80/90, crédits et mémoire des soutiens |
 | `brooklyn_v3.py` | `BrooklynBotV3` — estimation des cartes récupérables et retour d'atout au partenaire |
 | `brooklyn_v4.py` | `BrooklynBotV4` — enchères v3, gros gagnant à l'atout, petite coupe en attaque, dernier atout gardé après la chasse |
+| `brooklyn_v5.py` | `BrooklynBotV5` — priorités de partenaire, dix protégé en défense et dernier atout gardé après la chasse |
 | `registry.py`  | `BOT_REGISTRY` : le catalogue officiel + fabriques                   |
 | `contract_modes.py` | Jeu SA/TA sur informations publiques, distinct des anciennes politiques à une couleur |
 | `brooklyn_modes.py` | Ouvertures et soutien SA/TA communs aux quatre Brooklyn ; crédits publics non réutilisables |
@@ -72,19 +73,20 @@ utilisent le même nom que le champ public `names` du catalogue. Le sélecteur
 montre le nom de version, identique à tous les sièges. Les étoiles indiquent
 un niveau estimé, pas un classement mesuré. Les bots historiques sont de Zach ;
 l'ancienne entrée `spark` est présentée comme de Belote v0, sans modifier son code.
-Les familles actuelles sont West (cowboys, `random`), Bohème (bonnets,
-`heuristic`), de Belote (aristos, `spark` et `spark_v1` à `spark_v3`) et
-Brooklyn (`brooklyn_v1` à `brooklyn_v4`, auteur David, Miles/Nora/Eli/Maya).
-Les noms des personnages de Belote et Brooklyn n'affichent pas de suffixe de version
+Les familles actives sont de Belote (aristos, `spark` et `spark_v1` à
+`spark_v3`), Brooklyn (`brooklyn_v1` à `brooklyn_v5`, auteur David,
+Miles/Nora/Eli/Maya, portraits new-yorkais) et Neuro (`neuro_v1`, Machines,
+Ada/Alan/Grace/Kurt, portraits robot). West (`random`) et Bohème (`heuristic`)
+sont archivés dans `ARCHIVED_BOTS` : leur code et leurs anciens portraits
+restent dans le dépôt, mais ils ne figurent plus dans le catalogue ni dans le
+sélecteur ; un ancien identifiant retombe sur le bot par défaut. Les noms des
+personnages de Belote et Brooklyn n'affichent pas de suffixe de version
 (« Charles de Belote ») ; le sélecteur et les métadonnées distinguent toujours
 les moteurs. Les noms des autres familles restent inchangés.
 Déposer les portraits dans `frontend-github-pages/assets/bots/` : ce dossier
 est partagé par le frontend statique et la route Flask `/assets/bots/<fichier>`.
-Le catalogue expose les quatre noms de fichiers dans `avatars`. La session
-accepte aussi quatre valeurs `None` pour une famille sans portraits (Brooklyn
-pour le moment) ; le frontend masque alors les images sans emprunter celles
-d'une autre famille. La session
-transmet `bot_profiles` par siège uniquement pour les joueurs bots ; ne jamais
+Le catalogue expose les quatre noms de fichiers dans `avatars` ; la session
+transmet `bot_profiles` par siège uniquement pour les joueurs bots et ne jamais
 déduire le type du joueur de son prénom. Les versions d'une même famille
 partagent les portraits, mais restent distinguées par leur numéro de version.
 
