@@ -6,10 +6,15 @@ cependant se connecter ou créer un compte (email + mot de passe) pour que ses
 parties terminées soient conservées et retrouvées depuis n'importe quel
 appareil.
 
-- **Invité** : il ouvre l'app, entre son prénom, joue. Aucun appel Supabase,
-  aucun stockage, l'application fonctionne même si Supabase est en panne.
-- **Connecté** : bouton **Connexion** sur l'écran d'accueil, puis **Mes
-  parties** (historique) et **Déconnexion**. Le prénom est pré-rempli.
+- **Invité** : il ouvre l'app, entre son prénom, joue. Chaque partie terminée
+  est enregistrée sous un id anonyme (`anon_<uuid>`, gardé dans le navigateur),
+  en écriture seule : personne ne peut relire ces lignes. S'il se connecte plus
+  tard sur le même appareil, ces parties sont rattachées à son compte. Si
+  Supabase est en panne, le jeu continue normalement.
+- **Connecté** : boutons **Se connecter** / **Créer un compte** en haut à
+  droite de l'accueil, puis **Profil** et **Déconnexion**. Le prénom est
+  pré-rempli ; les statistiques principales apparaissent sur l'accueil et
+  l'historique est intégré à la fiche **Profil**.
 
 Fichiers concernés : `auth.js` (identique dans les deux frontends),
 `index.html`, `style.css`, `server.py`, `game_session.py`, `supabase/setup.sql`.
@@ -61,8 +66,21 @@ Dans **Authentication → URL configuration** :
 **SQL Editor → New query** → coller le contenu de `supabase/setup.sql` →
 **Run**. Une seule fois.
 
-Ce script crée `game_history` (une ligne par partie terminée et par compte)
-avec les politiques **RLS** : chacun ne lit et n'écrit que ses propres lignes.
+Ce script (identique à `supabase/migrations/20261216120000_accounts_and_game_history.sql`,
+déjà appliqué au projet le 16 décembre 2026) crée :
+
+- `players` : username unique (insensible à la casse, sert de pseudo) et lien
+  vers `auth.users` — rempli par un trigger à l'inscription. **Aucun email**
+  hors de `auth.users`, que l'API n'expose jamais ;
+- `game_history` : une ligne par partie terminée et par joueur humain qui
+  l'enregistre (compte connecté ou invité anonyme), avec **RLS** : un compte
+  ne lit que ses lignes, un invité ne peut qu'insérer ;
+- les fonctions `username_available` (inscription) et
+  `claim_anonymous_games` (rattachement des parties invité).
+
+La migration `20261216130000_private_emails.sql` a ensuite retiré la connexion
+par nom d'utilisateur : on se connecte **par email + mot de passe ou avec
+Google**, et personne ne peut retrouver l'email d'un compte.
 
 ## 3. Brancher le backend Render
 
@@ -105,8 +123,9 @@ $env:SUPABASE_ANON_KEY = "votre-cle-anon"
 .\.venv\Scripts\python.exe -B server.py
 ```
 
-Ouvrir `http://localhost:5000` : le bandeau **Invité · aucun compte requis** et
-le bouton **Connexion** apparaissent sous le logo. Penser à ajouter
+Ouvrir `http://localhost:5000` : les boutons **Se connecter** et **Créer un
+compte** apparaissent en haut à droite de l'accueil. Les statistiques sont
+chargées après connexion. Penser à ajouter
 `http://localhost:5000` aux *Redirect URLs* de Supabase si l'on veut tester la
 confirmation par email en local.
 
@@ -123,12 +142,42 @@ node --check auth.js
 | --- | --- | --- |
 | Jouer, créer/rejoindre un salon | oui | oui |
 | Prénom mémorisé d'une visite à l'autre | non | oui (et réutilisé comme prénom de jeu) |
-| Historique et scores des parties terminées | non | oui — bouton **Mes parties** |
+| Parties terminées enregistrées | oui (anonymes, non consultables) | oui — dans **Profil** |
+| Parties invité rattachées au compte à la connexion | — | oui (même appareil) |
 | Compte consultable depuis un autre appareil | — | oui |
 
 Une ligne est écrite à la fin de chaque partie (`game_id` unique par partie,
 anti-doublon) : date, salon, score cible, nombre de donnes, scores des équipes
 A/B, vainqueur, siège et équipe du joueur, prénoms des quatre joueurs.
+
+## Fiche de profil et statistiques
+
+Le bouton **Profil** n'apparaît que pour un compte connecté (jamais en invité).
+Il ouvre une fiche calculée sur **toutes** les parties du compte, avec les 50
+plus récentes affichées dans l'historique :
+
+- parties jouées, victoires, taux de victoire ;
+- points marqués, points adverses et différentiel (somme des scores finaux des
+  deux équipes sur les parties terminées) ;
+- victoires par score cible (500, 1000, 1500, 2000…) ;
+- réussite des contrats pris par mon équipe, par montant (80 à 180, Capot),
+  avec la part comme preneur (moi seul au contrat) ;
+- coinches posées (et nombre de contrats fait chuter) et subies (et nombre de
+  contrats tenus) ;
+- l'historique des parties (50 plus récentes).
+
+À la fin de chaque donne, le serveur ajoute à `completed_deals` un résumé
+`result` calculé par `belote/scoring.py` (`_deal_result_summary` dans
+`game_session.py`) : déclarant, équipe preneuse, montant, capot, état de
+coinche et équipe qui l'a posée, contrat réussi ou chuté, points de la donne,
+score final des deux équipes, plis gagnés. `auth.js` en recopie la liste dans
+`game_data.deal_summaries` ; la fiche lit ce champ sans télécharger les mains
+ni les plis, et ne recalcule aucune règle de score. Aucune migration n'est
+nécessaire (`game_data` est du JSONB).
+
+Les parties enregistrées **avant** l'ajout de ce résumé comptent pour les
+parties, victoires, points et scores cibles, mais pas pour les statistiques de
+contrats ni de coinches.
 
 ## Sécurité
 
@@ -143,29 +192,25 @@ A/B, vainqueur, siège et équipe du joueur, prénoms des quatre joueurs.
 - Le jeu reste jouable si Supabase est injoignable : `auth.js` retombe en mode
   invité et trace simplement l'erreur dans la console.
 
-## Ajouter « Continuer avec Google » plus tard
+## Activer « Continuer avec Google »
 
-Rien à prévoir dans la base : seule l'UI manque. Étapes :
+L'interface est prête : le bouton apparaît **automatiquement** dès que le
+fournisseur Google est activé dans Supabase (auth.js lit
+`/auth/v1/settings`). Rien à redéployer.
 
-1. **Google Cloud Console → APIs & Services → Credentials → Create
+1. **Google Cloud Console → APIs & Services → OAuth consent screen** : type
+   *External*, nom de l'app, email de support. Puis **Credentials → Create
    credentials → OAuth client ID → Web application**, avec comme *Authorized
-   redirect URI* : `https://<ref-du-projet>.supabase.co/auth/v1/callback`
-   (affiché par Supabase lui-même dans le champ du fournisseur).
-2. **Supabase → Authentication → Sign In / Providers → Google** : coller le
-   *Client ID* et le *Client Secret*, puis **Save**.
-3. Vérifier que l'URL de l'app figure bien dans les **Redirect URLs**.
-4. Côté interface, un bouton dans `auth.js` (et son équivalent dans les deux
-   `index.html`) appelle :
+   redirect URI* : `https://rluiqgmrchewlyipioze.supabase.co/auth/v1/callback`.
+2. **Supabase → Authentication → Sign In / Providers → Google** : activer,
+   coller le *Client ID* et le *Client Secret*, **Save**.
+3. **Authentication → URL configuration → Redirect URLs** : ajouter
+   `https://zachariegarniercuchet.github.io/**`,
+   `https://belote-coinchee.onrender.com/**` et `http://localhost:5000/**`
+   (les liens de retour gardent le chemin de la page, ex. `/belote_choinchee/`).
 
-   ```js
-   await client.auth.signInWithOAuth({
-     provider: "google",
-     options: { redirectTo: window.location.origin }
-   });
-   ```
-
-   La session ainsi obtenue se comporte exactement comme une session email :
-   historique, prénom et déconnexion fonctionnent sans autre changement.
+Un compte Google n'a pas de nom d'utilisateur : son historique est rattaché à
+son `user_id`, son prénom vient de Google.
 
 ## Dépannage
 
@@ -178,4 +223,4 @@ Rien à prévoir dans la base : seule l'UI manque. Étapes :
 | « Historique non installé : lance supabase/setup.sql » | Le SQL n'a pas été exécuté, ou dans un autre projet. |
 | « Email non confirmé » | Confirmation activée : cliquer sur le lien reçu. Voir **Authentication → Logs** si le mail n'arrive pas. |
 | Lien de confirmation / réinitialisation refusé | Origine absente des **Redirect URLs** (étape 1). |
-| Aucune ligne dans **Mes parties** | Le joueur était invité, ou la partie n'est pas terminée (une ligne est écrite à la fin de la partie uniquement). |
+| Aucune ligne dans le **Profil** | Le joueur était invité, ou la partie n'est pas terminée (une ligne est écrite à la fin de la partie uniquement). |

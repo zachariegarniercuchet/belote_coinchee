@@ -524,12 +524,44 @@ class GameSession:
                 self._recap_closed.set()
 
     def dismiss_recap(self, seat):
+        """Bascule l'état prêt / pas prêt d'un siège sur le récapitulatif.
+
+        Quand tous les sièges occupés sont prêts, la donne suivante démarre.
+        Un siège peut repasser « pas prêt » tant que la donne suivante n'a pas
+        commencé ; cela évite qu'un joueur qui a validé trop tôt bloque les
+        autres et évite d'afficher le pli de la donne précédente avant que
+        tout le monde soit prêt en même temps.
+        """
+        if self.ctx.phase != "donne_end" or self.game.finished:
+            return
         with self._lock:
-            if seat not in self._recap_pending_seats:
-                return
-            self._recap_pending_seats.remove(seat)
+            if seat in self._recap_pending_seats:
+                self._recap_pending_seats.remove(seat)  # le siège est prêt
+            else:
+                self._recap_pending_seats.add(seat)     # le siège n'est plus prêt
             if not self._recap_pending_seats:
                 self._recap_closed.set()
+        # Prévenir les autres joueurs du changement d'état de ce siège.
+        self.broadcast()
+
+    def _recap_pending_names(self):
+        """{siège: prénom} des joueurs qui n'ont pas encore validé le récapitulatif."""
+        if self.ctx.phase != "donne_end" or self.game.finished:
+            return {}
+        with self._lock:
+            pending = sorted(
+                self._recap_pending_seats,
+                key=lambda seat: (1 if seat == "board" else 0, seat if isinstance(seat, int) else 0),
+            )
+        result = {}
+        with self.room.lock:
+            for seat in pending:
+                slot = self.room.seats.get(seat)
+                name = slot.name if slot is not None else None
+                if not name:
+                    name = "Plateau" if seat == "board" else "Joueur " + str(seat + 1)
+                result[str(seat)] = name
+        return result
 
     def sleep(self, seconds: float):
         end = time.time() + seconds
@@ -811,10 +843,40 @@ class GameSession:
                 },
                 "tricks": self._review_tricks(log),
                 "claimed": log.claim is not None,
+                # Résumé compact de la donne pour la fiche de profil ; le
+                # calcul des règles reste dans belote/scoring.py.
+                "result": self._deal_result_summary(log),
             }
             for number, log in enumerate(self.game.donne_logs, 1)
             if log.result is not None and log.contract is not None
         ]
+
+    @staticmethod
+    def _deal_result_summary(log):
+        """Résultat exact et compact d'une donne terminée (statistiques du profil).
+
+        Recopie le résultat déjà calculé par compute_donne_score : aucune règle
+        de score n'est réimplémentée ici.
+        """
+        result = log.result
+        contract = log.contract
+        totals = result.total_points or {}
+        tricks_won = {0: 0, 1: 0}
+        for winner in log.trick_winners:
+            tricks_won[winner % 2] += 1
+        return {
+            "declarer_seat": contract.player,
+            "declarer_team": result.preneur_team,
+            "points": contract.points,
+            "amount": contract.contract_amount(),
+            "capot": contract.is_capot,
+            "coinche": contract.coinche_state.name,
+            "coinche_by_team": contract.coinche_by_team,
+            "success": result.contract_reached,
+            "team_points": {str(t): totals.get(t, 0) for t in (0, 1)},
+            "scores": {str(t): result.final_scores.get(t, 0) for t in (0, 1)},
+            "tricks_won": {str(t): tricks_won[t] for t in (0, 1)},
+        }
 
     def _clocks_dict(self):
         """Temps total restant, pour les seuls sièges tenus par un humain."""
@@ -866,6 +928,7 @@ class GameSession:
             "waiting_seat_name": (
                 self.room.seats[ctx.waiting_seat].name if ctx.waiting_seat is not None else None
             ),
+            "recap_pending": self._recap_pending_names(),
             # Échiquier de temps de la salle : secondes, 0 = illimité. `clocks`
             # ne contient que les sièges humains ; `turn_deadline` est un
             # instant serveur (voir `server_time` pour en dériver le décompte).

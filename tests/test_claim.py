@@ -291,6 +291,36 @@ class ClaimGameTests(unittest.TestCase):
         self.assertEqual(states[-1]["phase"], "game_end")
         self.assertTrue(states[-1]["game_over"])
 
+    def test_recap_waits_for_each_human_seat(self):
+        room = Room("WAIT")
+        for seat in range(4):
+            room.take_seat(seat, f"sid-{seat}", f"Joueur {seat + 1}")
+        session = GameSession(room, target_score=5000)
+        session.game.players = {seat: FirstLegalPlayer(seat, str(seat)) for seat in range(4)}
+        session.game.rng = random.Random(0)
+        session.sleep = Mock()
+        session.broadcast = Mock()
+        log = session.game.play_one_donne()
+        if log.annulee:
+            log = session.game.play_one_donne()
+        self.assertIsNotNone(log.result)
+        self.assertFalse(session.game.finished)
+
+        common = session._build_common()
+        self.assertEqual(common["recap_pending"],
+                         {"0": "Joueur 1", "1": "Joueur 2", "2": "Joueur 3", "3": "Joueur 4"})
+        session.broadcast = Mock()
+        session.dismiss_recap(0)
+        self.assertEqual(set(session._build_common()["recap_pending"]), {"1", "2", "3"})
+        self.assertFalse(session._recap_closed.is_set())
+        session.dismiss_recap(1)
+        session.dismiss_recap(2)
+        self.assertFalse(session._recap_closed.is_set())
+        session.dismiss_recap(3)
+        self.assertTrue(session._recap_closed.is_set())
+        self.assertEqual(session._build_common()["recap_pending"], {})
+        self.assertEqual(session.broadcast.call_count, 4)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -218,11 +218,12 @@ ressources web peuvent aussi nécessiter une connexion pour jouer.
 
 On peut jouer **en invité, sans compte**, comme avant : c'est le comportement
 par défaut et il ne dépend de rien. Si les variables `SUPABASE_URL` et
-`SUPABASE_ANON_KEY` sont renseignées (Render ou PowerShell local), un bandeau
-**Invité · aucun compte requis** et un bouton **Connexion** apparaissent sous
-le logo : inscription email + mot de passe, mot de passe oublié, prénom
-mémorisé, et bouton **Mes parties** qui conserve l'historique des parties
-terminées par compte, consultable depuis n'importe quel appareil. Voir
+`SUPABASE_ANON_KEY` sont renseignées (Render ou PowerShell local), les boutons
+**Se connecter** et **Créer un compte** apparaissent en haut à droite :
+inscription email + mot de passe, mot de passe oublié et prénom mémorisé.
+Après connexion, le tableau de bord affiche les statistiques principales ;
+**Profil** ouvre les statistiques détaillées et les 50 parties récentes,
+consultables depuis n'importe quel appareil. Voir
 [SUPABASE.md](SUPABASE.md) pour la mise en route (une requête SQL et deux
 variables d'environnement) et le détail de ce qui est enregistré. Ajouter une
 connexion Google plus tard est également décrit dans ce document.

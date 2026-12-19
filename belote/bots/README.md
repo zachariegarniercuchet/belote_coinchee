@@ -14,7 +14,8 @@
 | `registry.py`  | `BOT_REGISTRY` : le catalogue officiel + fabriques                   |
 | `contract_modes.py` | Jeu SA/TA sur informations publiques, distinct des anciennes politiques à une couleur |
 | `brooklyn_modes.py` | Ouvertures et soutien SA/TA communs aux quatre Brooklyn ; crédits publics non réutilisables |
-| `weights/`     | **n'existe pas encore** — créé le jour où un bot a des poids (voir §3) |
+| `neuro/`       | `NeuroBot` (`neuro_v1`) — réseau appris par auto-jeu (dépôt de recherche `formalisme_coinche`), inférence NumPy ; SA/TA confiés au bot par défaut |
+| `weights/`     | Poids des bots appris. `neuro_v1.npz` (3,8 Mo, NumPy) est **versionné** : Render le déploie depuis git (voir §3) |
 
 Pour la stratégie Brooklyn, les premiers benchmarks et la correction des
 notifications du moteur web identifiée pendant ces comparaisons, voir
@@ -110,6 +111,10 @@ Le jour où un bot a besoin de fichiers de poids (`*.pt`, `*.onnx`…) :
    (voir `.gitignore` à la racine) : chacun les dépose en local sans
    polluer le dépôt. Versionne uniquement les petits fichiers
    (config, tokenizer…).
+   Exception : un bot **publié sur le site** doit avoir ses poids dans git,
+   car Render construit depuis le dépôt. `neuro_v1.npz` (3,8 Mo, sans torch)
+   est donc versionné ; garder ces fichiers petits (NumPy, float32).
+
 2. **Charge-les dans ton bot** (`belote/bots/mon_bot.py`) :
    ```python
    import os

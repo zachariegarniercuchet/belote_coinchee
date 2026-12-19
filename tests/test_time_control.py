@@ -14,7 +14,8 @@ from unittest.mock import Mock, patch
 
 from belote.bots import DEFAULT_BOT_ID
 from game_session import GameSession, NetworkPlayer
-from rooms import MOVE_TIME_PRESETS, PLAYER_SEATS, TOTAL_TIME_PRESETS, Room, RoomManager
+from rooms import (MOVE_TIME_PRESETS, PLAYER_SEATS, TARGET_SCORE_PRESETS,
+                   TOTAL_TIME_PRESETS, Room, RoomManager)
 import server
 
 
@@ -56,11 +57,19 @@ class TimeControlLobbyTests(unittest.TestCase):
                            if m["name"] == "room_created"][-1]
                 code = created["code"]
 
+                client.emit("set_target_score", {"code": code, "target_score": 1500})
+                lobby = [m["args"][0] for m in client.get_received()
+                         if m["name"] == "lobby_update"][-1]
+                self.assertEqual(lobby["target_score"], 1500)
+                self.assertEqual(lobby["target_score_presets"], list(TARGET_SCORE_PRESETS))
+
                 client.emit("set_time_control", {"code": code, "move_time": 30, "total_time": 600})
                 lobby = [m["args"][0] for m in client.get_received()
                          if m["name"] == "lobby_update"][-1]
                 self.assertEqual(lobby["move_time_limit"], 30)
                 self.assertEqual(lobby["total_time_limit"], 600)
+                # Changer un réglage ne remet pas le score cible à sa valeur par défaut.
+                self.assertEqual(lobby["target_score"], 1500)
                 # Le client construit ses sélecteurs à partir des presets du serveur.
                 self.assertEqual(lobby["move_time_presets"], list(MOVE_TIME_PRESETS))
                 self.assertEqual(lobby["total_time_presets"], list(TOTAL_TIME_PRESETS))
@@ -70,13 +79,16 @@ class TimeControlLobbyTests(unittest.TestCase):
                 lobby = [m["args"][0] for m in client.get_received()
                          if m["name"] == "lobby_update"][-1]
                 self.assertEqual(lobby["move_time_limit"], 30)
+                self.assertEqual(lobby["target_score"], 1500)
 
                 # Partie lancée : les réglages sont verrouillés.
                 server.rooms.get(code).game_session = SimpleNamespace(finished=False)
+                client.emit("set_target_score", {"code": code, "target_score": 500})
                 client.emit("set_time_control", {"code": code, "move_time": 60, "total_time": 0})
                 lobby = [m["args"][0] for m in client.get_received()
                          if m["name"] == "lobby_update"][-1]
                 self.assertEqual(lobby["move_time_limit"], 30)
+                self.assertEqual(lobby["target_score"], 1500)
             finally:
                 client.disconnect()
 

@@ -94,7 +94,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `belote/scoring.py` | Belote, dix de der, capot et score d'une donne. |
 | `belote/game.py` | `Donne`, `DonneLog`, `Game`, cumul et fin de partie pour le moteur synchrone. |
 | `belote/player.py`, `belote/human_cli.py` | Interface `Player` et joueur humain en console. |
-| `belote/bots/` | Bots classiques et Spark ; catalogue/fabriques dans `registry.py`. |
+| `belote/bots/` | Bots classiques et Spark ; catalogue/fabriques dans `registry.py`. `neuro/` : NeuroBot (`neuro_v1`), réseau appris en inférence NumPy, poids `weights/neuro_v1.npz` versionnés ; test `tests/test_neuro_bot.py`. |
 | `cli.py` | Lancement d'une partie en console, humains et bots. |
 | `server.py` | Application Flask, routes HTTP et événements Socket.IO. |
 | `extensions.py` | Instance Socket.IO partagée, mode `threading` et configuration CORS. |
@@ -103,7 +103,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `serialize.py` | Conversion cartes/enchères en données JSON et identifiants de cartes. |
 | `game_export.py` | Format JSON d'analyse des donnes terminées, enchères complètes et plis résolus après tablage distingués. |
 | `index.html`, `app.js`, `style.css` | Interface principale, servie par Flask ; `index.html` utilise Jinja. |
-| `auth.js` | Comptes optionnels Supabase : connexion/inscription email, mode invité, historique. Fichier identique dans les deux frontends, chargé après `app.js`. |
+| `auth.js` | Comptes optionnels Supabase : connexion/inscription email, mode invité, historique, fiche de profil et statistiques (connectés uniquement). Fichier identique dans les deux frontends, chargé après `app.js`. |
 | `logo/` | Emblème source du 10 de trèfle (originaux) et icônes dérivées : favicons 16/32 px et icône Apple 180 px, recolorées aux couleurs du site. |
 | `frontend-github-pages/` | Copie statique de l'interface pour un backend distant. |
 | `supabase/setup.sql`, `SUPABASE.md` | Table `game_history` avec RLS et guide de mise en route des comptes (Render, GitHub Pages, Google plus tard). |
@@ -120,7 +120,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `tests/test_time_control.py` | Échiquier de temps du salon : réglage partagé et verrouillé au démarrage, coup forcé par le bot de secours, joueur viré quand son temps total est épuisé. |
 | `tests/test_supabase_config.py` | Injection des clés Supabase dans la page, repli invité sans configuration et service de `auth.js`. |
 | `tests/test_room_links.py` | QR code et lien de partage : URL publique déduite de l'hôte de la requête (Render), IP Wi-Fi en local et surcharge `PUBLIC_BASE_URL`. |
-| `requirements.txt` | Dépendances web : Flask, Flask-SocketIO et qrcode avec Pillow. |
+| `requirements.txt` | Dépendances web : Flask, Flask-SocketIO et qrcode avec Pillow ; NumPy pour NeuroBot (chargé seulement à la création du bot). |
 | `render.yaml`, `DEPLOY.md` | Configuration Render et documentation de déploiement. |
 | `README.md`, `belote/bots/README.md` | Présentation, utilisation et procédure d'ajout de bots. |
 | `report*.md` | Rapports existants ; les confronter au code avant de s'y fier. |
@@ -233,10 +233,11 @@ Tests de l'automatisme web (avec les dépendances de `requirements.txt`) :
   sessions utilisent des verrous. Vérifier la synchronisation pour les attentes,
   reconnexions, fins de donne et changements de session.
 - Les événements principaux sont `create_room` (avec `visibility`),
-  `join_lobby`, `take_seat`, `leave_seat`, `set_bot`, `start_game`,
-  `bid_choice`, `play_card`, `request_state`, `dismiss_recap`, `new_game`,
-  `list_public_rooms` et `request_takeover`. Les clients reçoivent notamment
-  `lobby_update`, `state_update`, `public_rooms` et `error_message`.
+  `join_lobby`, `take_seat`, `leave_seat`, `set_bot`, `set_target_score`,
+  `set_time_control`, `start_game`, `bid_choice`, `play_card`,
+  `request_state`, `dismiss_recap`, `new_game`, `list_public_rooms` et
+  `request_takeover`. Les clients reçoivent notamment `lobby_update`,
+  `state_update`, `public_rooms` et `error_message`.
 - Préserver les identifiants échangés : carte sous la forme `VALET_PIQUE`,
   index d'enchère issu de la liste légale courante, clés de sièges/équipes
   converties en chaînes dans les objets JSON, jeton d'onglet `token` joint à
@@ -274,6 +275,16 @@ Tests de l'automatisme web (avec les dépendances de `requirements.txt`) :
   `supabase/setup.sql`. `app.js` ne touche à l'authentification que par
   `window.BeloteAuth?.recordGameEnd(state)` en fin de partie — un no-op en
   mode invité.
+- Fiche de profil (**Profil**, comptes connectés uniquement) : le résultat de
+  chaque donne est résumé côté serveur par `_deal_result_summary`
+  (`game_session.py`) à partir de `DonneResult`/`Contract` — ne jamais
+  recalculer les règles de score dans `auth.js`. Le résumé est enregistré dans
+  `game_data.deal_summaries` et la fiche agrège les compteurs
+  (`computeStats` : victoires et taux par score cible, points marqués/adverses
+  et différentiel, réussite des contrats par montant, coinches posées/subies)
+  sans télécharger `deals`, `hands` ni `tricks`. Les anciennes parties sans ce
+  résumé ne comptent que pour les parties, victoires et points. Voir
+  `SUPABASE.md`.
 - Préserver les textes français et leurs accents en UTF-8, ainsi que
   l'utilisation sur téléphone et le mode plateau partagé.
 - Ajouter ou adapter des vérifications ciblées pour les changements de règles.
@@ -548,6 +559,10 @@ l'import. Ne jamais purger un salon joué : `GameSession.stop()` n'est jamais
 appelé et `_wait_for_choice` attend sans timeout, un arrêt laisserait un
 thread orphelin.
 
+Le score cible (`#target-score`) est enregistré dans le salon via
+`set_target_score` avant le démarrage, avec la liste blanche
+`TARGET_SCORE_PRESETS` (500, 1000, 1500, 2000), et diffusé dans
+`lobby_state` : modifier un autre réglage ne le réinitialise pas.
 L'échiquier de temps se règle dans le salon, à côté du score cible, et vaut
 pour toute la partie : deux sélecteurs (`#move-time`, `#total-time`) envoient
 `set_time_control`, et les options sont construites depuis les presets du
@@ -735,6 +750,10 @@ Il reste ouvert sur les clics ordinaires, y compris sur les téléphones en mode
 manette ; le tablage reste consultable avant les scores sur le plateau.
 Le bouton de retour est activé une fois `game_over` reçu, lorsque la session
 est effectivement terminée et peut être libérée par `new_game`.
+Pendant `donne_end`, `recap_pending` expose les sièges humains qui n'ont pas
+encore validé le récapitulatif ; la session le rediffuse à chaque
+`dismiss_recap`. Le récapitulatif affiche « En attente de : … » avec les
+autres joueurs, et le plateau garde ce statut après la validation locale.
 
 Le bouton « Voir les mains et les plis » du récapitulatif ouvre une vue de
 consultation : quatre mains initiales autour d'un carré, regroupées par
@@ -774,18 +793,18 @@ les comptes. Consulter `DEPLOY.md` pour les deux modes d'hébergement et
 effectif.
 
 Les comptes sont facultatifs. Sans les deux variables Supabase, `auth.js`
-retire le bandeau de compte dès le chargement et ne charge aucune
-bibliothèque : l'écran d'accueil est strictement celui d'avant. Avec la
-configuration, l'accueil affiche « Invité · aucun compte requis » et un bouton
-**Connexion** qui ouvre une modale à deux onglets (Connexion / Créer un
-compte, avec prénom facultatif), plus **Mot de passe oublié** (lien email,
-puis écran « Nouveau mot de passe »). Une session reste ouverte d'une visite à
-l'autre, le prénom du compte pré-remplit les champs de jeu, et le compte
-connecté propose **Mes parties** et **Déconnexion**. Chaque partie terminée
-insère une ligne dans `game_history` (clé anti-doublon `game_id` diffusée par
-`GameSession`) : aucune écriture n'a lieu en mode invité. L'inscription est
-ouverte ; la connexion Google n'est pas encore câblée, la procédure est dans
-`SUPABASE.md`.
+retire les éléments de compte et le tableau de statistiques, et ne charge
+aucune bibliothèque. Avec la configuration, l'accueil affiche **Se connecter**
+et **Créer un compte** en haut à droite ; la modale propose aussi
+**Mot de passe oublié** (lien email, puis écran « Nouveau mot de passe »).
+Une session reste ouverte d'une visite à l'autre, le prénom du compte
+pré-remplit les champs de jeu, et les comptes connectés voient leurs
+statistiques principales sur l'accueil ainsi que **Profil** et
+**Déconnexion**. Le profil inclut les statistiques détaillées et l'historique.
+Chaque partie terminée insère une ligne dans
+`game_history` (clé anti-doublon `game_id` diffusée par `GameSession`) :
+aucune écriture n'a lieu en mode invité. L'inscription est ouverte ; la
+connexion Google n'est pas encore câblée, la procédure est dans `SUPABASE.md`.
 
 Après quatre passes, `donne_annulee` dure 1,4 s pour ramasser les cartes au
 centre ; la donne suivante commence en phase `dealing` pendant 1,4 s avant

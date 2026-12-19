@@ -23,101 +23,161 @@
 
 <!-- ============ ÉCRAN ACCUEIL ============ -->
 <section id="screen-home" class="screen">
-  <div class="home-card">
-    <h1 class="logo">♠ Belote <span>Coinchée</span> ♦</h1>
-
+  <header class="site-header">
+    <a class="brand-link" href="#" aria-label="Belote Coinchée, accueil">
+      <span class="brand-mark" aria-hidden="true">♠</span>
+      <span class="brand-copy">Belote <strong>Coinchée</strong></span>
+    </a>
     <!-- Zone de compte (auth.js) : invisible tant que Supabase n'est pas configuré. -->
     <div id="auth-area" class="auth-area hidden"></div>
+  </header>
 
-    <div class="tabs">
-      <button class="tab-btn active" data-tab="join">Rejoindre</button>
-      <button class="tab-btn" data-tab="create">Créer un salon</button>
-    </div>
+  <div class="home-layout">
+    <main class="home-main">
+      <div class="home-card">
+        <div class="home-card-heading">
+          <h1>Partie</h1>
+        </div>
 
-    <div id="tab-join" class="tab-panel">
-      <label>Ton prénom</label>
-      <input id="join-name" type="text" placeholder="Ton prénom" maxlength="20" autocomplete="off">
-      <label>Code du salon</label>
-      <input id="join-code" type="text" placeholder="ex. K7QM" maxlength="4" autocomplete="off"
-             value="{{ prefill_code }}" style="text-transform:uppercase">
-      <button id="btn-join" class="btn btn-primary">Rejoindre le salon</button>
-    </div>
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="join">Rejoindre</button>
+          <button class="tab-btn" data-tab="create">Créer un salon</button>
+        </div>
 
-    <div id="tab-create" class="tab-panel hidden">
-      <label>Ton prénom</label>
-      <input id="create-name" type="text" placeholder="Ton prénom" maxlength="20" autocomplete="off">
-      <label>Visibilité du salon</label>
-      <div class="visibility-picker">
-        <label class="vis-option">
-          <input type="radio" name="room-visibility" value="public" checked>
-          <span class="vis-option-text"><b>Public</b></span>
-        </label>
-        <label class="vis-option">
-          <input type="radio" name="room-visibility" value="private">
-          <span class="vis-option-text"><b>Privé</b></span>
-        </label>
+        <div id="tab-join" class="tab-panel">
+          <label for="join-name">Prénom</label>
+          <input id="join-name" type="text" placeholder="Camille" maxlength="20" autocomplete="given-name">
+          <label for="join-code">Code du salon</label>
+          <input id="join-code" type="text" placeholder="K7QM" maxlength="4" autocomplete="off"
+                 value="{{ prefill_code }}" style="text-transform:uppercase">
+          <button id="btn-join" class="btn btn-primary">Rejoindre le salon</button>
+        </div>
+
+        <div id="tab-create" class="tab-panel hidden">
+          <label for="create-name">Prénom</label>
+          <input id="create-name" type="text" placeholder="Camille" maxlength="20" autocomplete="given-name">
+          <label>Visibilité</label>
+          <div class="visibility-picker">
+            <label class="vis-option">
+              <input type="radio" name="room-visibility" value="public" checked>
+              <span class="vis-option-text"><b>Public</b><small>Visible dans l’annuaire</small></span>
+            </label>
+            <label class="vis-option">
+              <input type="radio" name="room-visibility" value="private">
+              <span class="vis-option-text"><b>Privé</b><small>Accès par code uniquement</small></span>
+            </label>
+          </div>
+          <button id="btn-create" class="btn btn-primary">Créer le salon</button>
+        </div>
       </div>
-      <button id="btn-create" class="btn btn-primary">Créer un nouveau salon</button>
-    </div>
-  </div><!-- /.home-card -->
 
-  <!-- Annuaire des salons publics : rectangle séparé sous le panneau principal,
-       toujours visible (« aucun salon » si la liste est vide). -->
-  <div id="public-card" class="public-card">
-    <div class="public-card-head">
-      <span class="public-card-title">Salons publics</span>
-    </div>
-    <div id="public-rooms" class="public-rooms"></div>
-    <p id="public-empty" class="hint">Aucun salon public pour l'instant. Crée-en un, il apparaîtra ici.</p>
+      <div id="public-card" class="public-card">
+        <div class="public-card-head">
+          <h2 class="public-card-title">Parties publiques</h2>
+          <span class="live-dot" aria-label="Liste des parties publiques"></span>
+        </div>
+        <div id="public-rooms" class="public-rooms"></div>
+        <p id="public-empty" class="hint">Aucune partie publique.</p>
+      </div>
+    </main>
+
+    <aside class="home-sidebar">
+      <section id="home-account-dashboard" class="home-panel account-dashboard hidden" aria-labelledby="home-dashboard-title">
+        <div class="home-panel-heading">
+          <span class="panel-icon" aria-hidden="true">♛</span>
+          <div>
+            <h2 id="home-dashboard-title">Statistiques</h2>
+          </div>
+        </div>
+        <p id="home-account-message" class="home-panel-copy">Connecte-toi pour enregistrer tes parties et les retrouver sur tous tes appareils.</p>
+        <div id="home-account-stats" class="home-account-stats hidden">
+          <div class="dashboard-kpis">
+            <div><b id="home-stat-games">—</b><span>parties</span></div>
+            <div><b id="home-stat-wins">—</b><span>victoires</span></div>
+            <div><b id="home-stat-rate">—</b><span>de victoires</span></div>
+          </div>
+          <p id="home-stat-difference" class="home-stat-difference"></p>
+          <button id="btn-home-profile" class="btn btn-secondary" type="button">Profil complet</button>
+        </div>
+      </section>
+
+      <section id="home-resume" class="home-panel resume-panel hidden" aria-live="polite">
+        <div class="home-panel-heading">
+          <span class="panel-icon" aria-hidden="true">⟳</span>
+          <div>
+            <h2>Partie en cours</h2>
+          </div>
+        </div>
+        <p id="home-resume-message" class="home-panel-copy"></p>
+      </section>
+    </aside>
   </div>
 </section>
 
 <!-- ============ ÉCRAN SALON (LOBBY) ============ -->
 <section id="screen-lobby" class="screen hidden">
   <div class="lobby-wrap">
-    <div class="lobby-header">
-      <div>
-        <div class="room-code-label">Code du salon
-          <span id="lobby-visibility" class="vis-badge hidden"></span>
+    <header class="site-header lobby-site-header">
+      <a class="brand-link" href="#" aria-label="Belote Coinchée">
+        <span class="brand-mark" aria-hidden="true">♠</span>
+        <span class="brand-copy">Belote <strong>Coinchée</strong></span>
+      </a>
+      <button id="btn-leave-lobby" class="btn btn-ghost lobby-exit">Quitter le salon</button>
+    </header>
+    <div class="lobby-layout">
+      <main class="lobby-main">
+        <div class="lobby-header">
+          <div>
+            <div class="room-code-label">Code du salon
+              <span id="lobby-visibility" class="vis-badge hidden"></span>
+            </div>
+            <div id="lobby-code" class="room-code">----</div>
+          </div>
+          <img id="lobby-qr" class="qr" alt="QR code du salon">
         </div>
-        <div id="lobby-code" class="room-code">----</div>
-      </div>
-      <img id="lobby-qr" class="qr" alt="QR code du salon">
+        <p id="lobby-url" class="hint small"></p>
+        <p id="lobby-spectators" class="spectator-line hidden" role="status"></p>
+
+        <div class="lobby-section-heading">
+          <h1>Joueurs</h1>
+        </div>
+        <div id="seats" class="seats"></div>
+      </main>
+
+      <aside class="lobby-sidebar">
+        <div class="lobby-settings">
+          <div class="lobby-section-heading">
+            <h2>Paramètres</h2>
+          </div>
+          <label class="row">
+            Score cible
+            <select id="target-score">
+              <option value="500">500</option>
+              <option value="1000" selected>1000</option>
+              <option value="1500">1500</option>
+              <option value="2000">2000</option>
+            </select>
+          </label>
+          <label class="row">
+            Temps par coup
+            <select id="move-time" aria-label="Temps de réflexion pour chaque coup"></select>
+          </label>
+          <label class="row">
+            Temps total par joueur
+            <select id="total-time" aria-label="Temps total accordé à chaque joueur"></select>
+          </label>
+          <p class="hint small">Illimité par défaut. En cas de dépassement du temps
+            par coup, le bot par défaut joue le coup ; si le temps total est épuisé,
+            le siège est confié au bot.</p>
+          <label class="row checkbox-row">
+            <input type="checkbox" id="fill-bots" checked>
+            Compléter les sièges vides avec les bots sélectionnés
+          </label>
+        </div>
+
+        <button id="btn-start" class="btn btn-primary btn-big">Démarrer la partie</button>
+      </aside>
     </div>
-    <p id="lobby-url" class="hint small"></p>
-    <p id="lobby-spectators" class="spectator-line hidden" role="status"></p>
-
-    <div id="seats" class="seats"></div>
-
-    <div class="lobby-settings">
-      <label class="row">
-        Score cible
-        <select id="target-score">
-          <option value="500">500</option>
-          <option value="1000" selected>1000</option>
-          <option value="1500">1500</option>
-          <option value="2000">2000</option>
-        </select>
-      </label>
-      <label class="row">
-        Temps par coup
-        <select id="move-time" aria-label="Temps de réflexion pour chaque coup"></select>
-      </label>
-      <label class="row">
-        Temps total par joueur
-        <select id="total-time" aria-label="Temps total accordé à chaque joueur"></select>
-      </label>
-      <p class="hint small">Illimité par défaut. Si un joueur dépasse son temps
-        par coup, le bot par défaut joue le coup à sa place ; s'il épuise son
-        temps total, il passe spectateur et le bot termine la partie à sa place.</p>
-      <label class="row checkbox-row">
-        <input type="checkbox" id="fill-bots" checked>
-        Compléter les sièges vides avec les bots choisis ci-dessous (pour tester seul·e)
-      </label>
-    </div>
-
-    <button id="btn-start" class="btn btn-primary btn-big">Démarrer la partie</button>
-    <button id="btn-leave-lobby" class="btn btn-ghost">Quitter le salon</button>
   </div>
 
   <div id="bot-info-overlay" class="bot-info-overlay hidden">
@@ -142,6 +202,13 @@
       <button type="button" class="auth-tab" data-mode="signup">Créer un compte</button>
     </div>
 
+    <div id="auth-google" class="auth-google hidden">
+      <button id="btn-auth-google" class="btn btn-google" type="button">
+        <span class="google-g" aria-hidden="true">G</span> Continuer avec Google
+      </button>
+      <div class="auth-sep"><span>ou avec ton email</span></div>
+    </div>
+
     <form id="auth-form" novalidate>
       <div id="auth-name-row" class="auth-row hidden">
         <label for="auth-name">Ton prénom</label>
@@ -154,7 +221,7 @@
       </div>
       <div id="auth-email-row" class="auth-row">
         <label for="auth-email" id="auth-email-label">Email</label>
-        <input id="auth-email" type="email" autocomplete="username" autocapitalize="none"
+        <input id="auth-email" type="email" autocomplete="email" autocapitalize="none"
                spellcheck="false" placeholder="toi@exemple.fr">
       </div>
       <div id="auth-password-row" class="auth-row">
@@ -171,16 +238,6 @@
 
     <button id="btn-auth-forgot" class="btn btn-ghost" type="button">Mot de passe oublié ?</button>
     <button id="btn-auth-close" class="btn btn-ghost" type="button">Continuer en invité</button>
-  </div>
-</div>
-
-<!-- ============ MODALE HISTORIQUE ============ -->
-<div id="history-overlay" class="overlay interactive hidden">
-  <div class="overlay-box history-box">
-    <h2>Mes parties</h2>
-    <div id="history-stats" class="history-stats"></div>
-    <div id="history-list" class="history-list"></div>
-    <button id="btn-history-close" class="btn btn-primary">Fermer</button>
   </div>
 </div>
 

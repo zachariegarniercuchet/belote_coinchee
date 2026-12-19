@@ -175,6 +175,18 @@ BOT_REGISTRY: dict[str, dict] = {
         "names": ["Miles", "Nora", "Eli", "Maya"],
         "factory": lambda seat, name: _brooklyn_bot_v5(seat, name),
     },
+    "neuro_v1": {
+        "label": "Neuro v1",
+        "family": "Neuro",
+        "theme": "Machines",
+        "avatars": [None, None, None, None],
+        "version": "v1",
+        "author": "Zach",
+        "description": "Réseau de neurones appris seul en jouant contre lui-même (aucune règle écrite) : enchères et jeu de la carte à la couleur. Les donnes Sans Atout / Tout Atout sont confiées à de Belote v3.",
+        "level": 5,
+        "names": ["Ada", "Alan", "Grace", "Kurt"],
+        "factory": lambda seat, name: _neuro_bot_v1(seat, name),
+    },
 }
 
 
@@ -233,6 +245,11 @@ def _brooklyn_bot_v4(seat: int, name: str) -> Player:
 def _brooklyn_bot_v5(seat: int, name: str) -> Player:
     from .brooklyn_v5 import BrooklynBotV5
     return BrooklynBotV5(seat, name=name)
+
+
+def _neuro_bot_v1(seat: int, name: str) -> Player:
+    from .neuro.bot import NeuroBot  # importe numpy : seulement à la création du bot
+    return NeuroBot(seat, name=name)
 
 
 # --- API publique ------------------------------------------------------------

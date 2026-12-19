@@ -97,9 +97,9 @@ You said it's already on GitHub — make sure the changes in this delivery
 
 The app is fully playable **without any account** — that stays the default.
 Accounts are an opt-in layer on top: email + password sign-in, a remembered
-first name, and a *Mes parties* history saved per user. Setup takes ~10
-minutes and lives in **[SUPABASE.md](SUPABASE.md)** (project keys, one SQL
-script, two Render environment variables, and the GitHub Pages copy).
+first name, dashboard statistics, and detailed history in the user's profile.
+Setup takes ~10 minutes; see **[SUPABASE.md](SUPABASE.md)** for project keys,
+the SQL script, Render environment variables, and GitHub Pages configuration.
 
 Two env vars to set on Render (already declared empty in `render.yaml`):
 

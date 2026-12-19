@@ -54,6 +54,19 @@
 
   function forgetRoom() {
     try { sessionStorage.removeItem(ROOM_KEY); } catch (err) { /* ignore */ }
+    renderHomeResume();
+  }
+
+  function renderHomeResume() {
+    const panel = document.getElementById("home-resume");
+    const message = document.getElementById("home-resume-message");
+    if (!panel || !message) return;
+    if (!roomCode || !myName) {
+      panel.classList.add("hidden");
+      return;
+    }
+    message.textContent = "Connexion à la table " + roomCode + " (" + myName + ")…";
+    panel.classList.remove("hidden");
   }
 
   // Reprise après rechargement : l'onglet retrouve son salon et son prénom.
@@ -64,6 +77,7 @@
       myName = savedRoom.name;
     }
   } catch (err) { /* stockage illisible : on reste sur l'accueil */ }
+  renderHomeResume();
   let lastLobbyState = null;
   let lastRenderedState = null;
   let dismissedDonneNumber = null;
@@ -352,6 +366,13 @@
 
   document.getElementById("move-time").addEventListener("change", sendTimeControl);
   document.getElementById("total-time").addEventListener("change", sendTimeControl);
+  document.getElementById("target-score").addEventListener("change", () => {
+    if (!roomCode) return;
+    socket.emit("set_target_score", {
+      code: roomCode,
+      target_score: parseInt(document.getElementById("target-score").value, 10),
+    });
+  });
 
   function renderSeats(state) {
     lastLobbyState = state;
@@ -748,6 +769,12 @@
 
   function renderGame(state) {
     lastRenderedState = state;
+    // Quand la donne suivante demarre (tous les sieges prets), fermer toute
+    // vue de consultation des mains/plis encore ouverte pour laisser la place
+    // a la nouvelle donne.
+    if (state.phase !== "donne_end") {
+      closeHandReview();
+    }
     // Décalage d'horloge : les échéances sont des instants serveur.
     if (typeof state.server_time === "number") {
       clockOffset = state.server_time - Date.now() / 1000;
@@ -835,7 +862,7 @@
     const notice = document.createElement("div");
     notice.className = "redeal-notice";
     notice.setAttribute("role", "status");
-    notice.textContent = collecting ? "Tout le monde passe — on ramasse !" : "Nouvelle distribution…";
+    notice.textContent = collecting ? "Tous les joueurs ont passé." : "Nouvelle distribution…";
     notice.style.left = center.x + "px";
     notice.style.top = center.y - height + "px";
     layer.appendChild(notice);
@@ -1020,6 +1047,25 @@
       tricksInfo.appendChild(span);
       updateTurnClock(span, state);
     }
+    updateTricksWaitingStatus(state);
+  }
+
+  function updateTricksWaitingStatus(state) {
+    const info = document.getElementById("tricks-info");
+    if (!info) return;
+    const existing = document.getElementById("recap-waiting-status");
+    const text = state && dismissedDonneNumber === state.donne_number
+      ? recapWaitingText(state) : "";
+    if (!text) {
+      if (existing) existing.remove();
+      return;
+    }
+    const span = existing || document.createElement("span");
+    span.id = "recap-waiting-status";
+    span.className = "recap-waiting-status";
+    span.setAttribute("role", "status");
+    span.textContent = " · " + text;
+    if (!existing) info.appendChild(span);
   }
 
   // Horloges affichées : recalculées en continu à partir de l'échéance serveur,
@@ -1635,30 +1681,10 @@
     select.focus();
   });
   document.getElementById("donne-recap").addEventListener("click", event => {
-    const button = event.target.closest("#btn-export-game");
+    const button = event.target.closest("#btn-ready-next");
     if (!button || !recapState) return;
     event.stopPropagation();
-    button.disabled = true;
-    socket.timeout(15000).emit("export_game", { code: roomCode, game_id: recapState.game_id }, (err, response) => {
-      button.disabled = false;
-      if (err || !response?.game) {
-        showToast(response?.error || "Export impossible. Vérifie ta connexion et réessaie.");
-        return;
-      }
-      try {
-        const blob = new Blob([JSON.stringify(response.game, null, 2) + "\n"], { type: "application/json;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = response.filename;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-      } catch (error) {
-        showToast("Le fichier n'a pas pu être téléchargé. Réessaie depuis ton navigateur.");
-      }
-    });
+    socket.emit("dismiss_recap", { code: roomCode });
   });
   document.addEventListener("keydown", event => {
     if (!handReviewState) return;
@@ -1680,6 +1706,84 @@
     }
   });
 
+  function recapWaitingNames(state) {
+    const pending = state.recap_pending || {};
+    const viewer = state.your_seat === "board" ? "board"
+      : (Number.isInteger(state.your_seat) ? String(state.your_seat) : null);
+    return Object.entries(pending)
+      .filter(([key]) => key !== viewer)
+      .map(([, name]) => name)
+      .filter(Boolean);
+  }
+
+  function recapWaitingText(state) {
+    if (!state || state.phase !== "donne_end" || isFinalRecap(state)) return "";
+    const names = recapWaitingNames(state);
+    return names.length ? "En attente de : " + names.join(", ") + "…" : "";
+  }
+
+  function updateRecapWaiting(state) {
+    const el = document.getElementById("recap-waiting");
+    if (!el) return;
+    const text = recapWaitingText(state);
+    el.textContent = text;
+    el.classList.toggle("hidden", !text);
+  }
+
+  function renderReadySchema(state) {
+    const viewer = Number.isInteger(state.your_seat) ? state.your_seat : null;
+    const boardMode = state.board_present && state.your_seat === "board";
+    const pending = state.recap_pending || {};
+    const seatsNames = state.seats_names || {};
+    const occupied = seat => seatsNames[String(seat)] != null;
+    const isReady = seat => occupied(seat) && !pending[String(seat)];
+
+    let html = '<div class="recap-ready"><p class="recap-hint ready-title">'
+      + (boardMode ? "Prêt du plateau" : "Prêt pour la donne suivante") + "</p>";
+
+    if (boardMode) {
+      const boardReady = !pending["board"];
+      html += '<button id="btn-ready-next" class="btn btn-primary" type="button" aria-pressed="'
+        + boardReady + '">' + (boardReady ? "Le plateau est prêt" : "Marquer le plateau prêt")
+        + "</button>";
+      html += '<div class="ready-seat board-seat" style="background:' + (boardReady ? "var(--team-a)" : "var(--gold)")
+        + '"><span class="ready-letter">P</span></div>';
+    } else if (viewer !== null) {
+      html += '<div class="ready-schema" role="group" aria-label="Prêt des sièges">';
+      for (const seat of [0, 1, 2, 3]) {
+        const position = String((seat - viewer + 4) % 4);
+        const r = isReady(seat);
+        const occ = occupied(seat);
+        const name = seatsNames[String(seat)] || ("Joueur " + (seat + 1));
+        const letter = occ ? escapeHtml(String(name).charAt(0).toUpperCase()) : "\u2013";
+        const bg = r ? "var(--team-a)" : (occ ? "var(--gold)" : "#555");
+        html += '<div class="ready-seat" data-position="' + position + '" data-seat="' + seat
+          + '" style="background:' + bg + '"><span class="ready-letter">' + letter
+          + (seat === viewer ? " moi" : "") + '</span></div>';
+      }
+      html += '</div>';
+      const myReady = isReady(viewer);
+      html += '<button id="btn-ready-next" class="btn btn-primary" type="button" aria-pressed="'
+        + myReady + '">' + (myReady ? "Je ne suis plus prêt" : "Je suis prêt pour la donne suivante")
+        + "</button>";
+    } else {
+      html += '<div class="ready-schema" role="group" aria-label="Prêt des sièges">';
+      for (const seat of [0, 1, 2, 3]) {
+        const position = String((seat - 0 + 4) % 4);
+        const occ = occupied(seat);
+        const r = isReady(seat);
+        const name = seatsNames[String(seat)] || ("Joueur " + (seat + 1));
+        const letter = occ ? escapeHtml(String(name).charAt(0).toUpperCase()) : "\u2013";
+        const bg = r ? "var(--team-a)" : (occ ? "var(--gold)" : "#555");
+        html += '<div class="ready-seat" data-position="' + position + '" data-seat="' + seat
+          + '" style="background:' + bg + '"><span class="ready-letter">' + letter + '</span></div>';
+      }
+      html += '</div>';
+    }
+    html += "</div>";
+    return html;
+  }
+
   function renderDonneRecap(state) {
     const overlay = document.getElementById("donne-recap");
     if (claimVisible(state)) {
@@ -1700,7 +1804,13 @@
 
     const finalRecap = isFinalRecap(recapState);
     overlay.classList.toggle("recap-final", finalRecap);
-    if (recapState && (finalRecap || dismissedDonneNumber !== recapDonneNumber)) {
+    // Le bilan reste visible tant qu'on est dans la phase de recapitulatif.
+    // Il disparait quand la donne suivante demarre (phase deenchere/distribution),
+    // ce qui n'arrive que lorsque tous les sièges occupes sont prets en meme
+    // temps. Cela evite d'afficher le dernier pli de la donne precedente alors
+    // que certains joueurs n'ont pas encore valide.
+    const showRecap = recapState && (finalRecap || state.phase === "donne_end");
+    if (showRecap) {
       const r = recapState.last_donne_result;
       const c = recapState.contract;
       const contractLine = c
@@ -1759,15 +1869,15 @@
         '<table class="score-history"><tbody>' + rows + '</tbody><tfoot><tr><th>' + recapState.cumulative_scores["0"] + '</th><th>' + recapState.cumulative_scores["1"] + '</th></tr></tfoot></table>' +
         '<div class="score-caption">Total</div>' +
         (recapState.completed_deals?.length
-          ? '<div class="recap-actions"><button id="btn-hand-review" class="btn btn-secondary" type="button">Voir les mains</button>' +
-            '<button id="btn-export-game" class="btn btn-secondary" type="button">Exporter la partie (JSON)</button></div>'
+          ? '<div class="recap-actions"><button id="btn-hand-review" class="btn btn-secondary" type="button">Voir les mains</button></div>'
           : "") +
         (finalRecap
           ? '<p class="recap-hint">Touchez les points pour voir le détail de la dernière donne.</p>' +
             '<button id="btn-new-game" class="btn btn-primary"' +
             (recapState.game_over ? "" : " disabled") + ">Retour au salon</button>"
           : '<p class="recap-hint">Touchez les points pour voir le détail (plis, dix de der, belote).</p>' +
-            '<button id="btn-continue-donne" class="btn btn-primary" type="button">Donne suivante</button>');
+            renderReadySchema(state) +
+            '<p id="recap-waiting" class="recap-waiting hidden" role="status"></p>');
       content.querySelectorAll(".pts-toggle").forEach(el => {
         el.addEventListener("click", ev => {
           ev.stopPropagation();
@@ -1783,25 +1893,19 @@
         });
       });
       overlay.classList.remove("hidden");
-    } else if (!recapState || dismissedDonneNumber === recapDonneNumber) {
+    } else {
       overlay.classList.add("hidden");
     }
+    if (!overlay.classList.contains("hidden")) updateRecapWaiting(state);
   }
 
   document.addEventListener("click", event => {
     const recap = document.getElementById("donne-recap");
     if (recap.classList.contains("hidden")) return;
-    // Native scrollbar clicks and scrolling inside the recap must not dismiss it.
-    if (event.target.closest("#donne-recap-content") && !event.target.closest("#btn-continue-donne")) return;
-    const canDismiss = lastRenderedState &&
-      (!lastRenderedState.board_present || lastRenderedState.your_seat === "board");
-    if (canDismiss && (recapState || (lastRenderedState.phase === "donne_annulee"))) {
-      if (isFinalRecap(recapState)) return;
-      if (claimVisible(lastRenderedState)) return;
-      dismissedDonneNumber = recapDonneNumber;
-      socket.emit("dismiss_recap", { code: roomCode });
-      document.getElementById("donne-recap").classList.add("hidden");
-    }
+    // Le récapitulatif ne se ferme que lorsque tous les sièges sont prêts.
+    // Un clic sur le fond ou la barre de défilement ne le ferme pas : seul
+    // le bouton "Prêt" (géré ci-dessus avec stopPropagation) valide un siège.
+    if (event.target.closest("#donne-recap-content")) return;
   });
 
 
