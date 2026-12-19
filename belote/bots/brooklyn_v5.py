@@ -76,6 +76,13 @@ class BrooklynBotV5(BrooklynBotV4):
                 or trick.atout is ContractMode.TOUT_ATOUT):
             return super().choose_card(hand, trick, legal_cards)
         if (self.is_defending and isinstance(trick.atout, Suit)
+                and len(trick.plays) < 3 and trick.plays[0][1].suit == trick.atout):
+            winning = [c for c in legal_cards if self._hypo_winner(trick, c) == self.player_id]
+            if winning and not any(self._reasonably_safe(hand, trick, c) for c in winning):
+                # Climbing is mandatory, but spending extra points under a
+                # possible higher enemy trump is not (9/8 on 7 with J unseen).
+                return max(winning, key=lambda c: c.atout_strength_index())
+        if (self.is_defending and isinstance(trick.atout, Suit)
                 and len(trick.plays) < 3 and trick.plays[0][1].suit != trick.atout):
             # Following a side suit: an exposed 10 is only a current winner.
             # Keep it guarded when an opponent behind can still take it and

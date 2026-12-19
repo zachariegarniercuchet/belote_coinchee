@@ -384,6 +384,12 @@ les priorités de partenaire suivantes (le jeu de v4 reste inchangé) :
   passer. Exemple : sur le Roi adverse, 10–V–7 fournit le 7 avec l'as encore
   possible derrière. Un dix sûr, en dernière position ou forcé reste joué.
   Cette protection ne change ni l'attaque, ni la fourniture à l'atout, ni SA/TA.
+- En défense sur atout demandé, avant le dernier joueur, si aucun gagnant
+  légal n'est jugé sûr face aux adversaires restant à jouer, monter du plus
+  petit gagnant légal. Avec 9–8 sur le 7 et le valet encore possible derrière,
+  jouer le 8. Un gagnant sûr, la conservation d'un maître et la dernière
+  position gardent leur traitement ; les montées forcées restent obligatoires.
+  Ce correctif propre à v5 ne change ni les coupes, ni v1/v2/v3/v4, ni SA/TA.
 - Avant la dernière position, ne pas couper/surcouper volontairement le
   partenaire gagnant si une carte légale permet de le laisser gagner.
   Une incertitude sur sa carte ne justifie pas à elle seule de sacrifier
