@@ -54,15 +54,28 @@
   ne constitue pas une refonte des entames, purges ou enchères SA. Le TA
   garde sa politique existante.
 
-## TODO — test-suite audit (deferred)
+## Tests — revue du 19 décembre 2026
 
-- Review whether each existing test protects a useful behavior and identify
-  overlapping assertions, implementation-coupled tests, and maintenance cost.
-- Assess coverage of nominal flows (a complete game, return to lobby and
-  restart, bots, bidding, card play, scoring and claims), rather than test count.
-- Propose consolidation into a few representative scenarios and retain focused
-  cases only where their risk warrants it. Do this audit later; do not expand
-  or reorganize the suite preemptively.
+- Les tests protègent les règles, les scores, la légalité des coups, les faits
+  publics, les accès aux mains et les parcours console/web. Ne pas figer la
+  carte choisie par une heuristique, ses valeurs internes ou ses seuils
+  d'ouverture dans des catalogues de mains. Une amélioration tactique doit
+  pouvoir changer les coups sans faire échouer ces vérifications.
+- Brooklyn conserve deux parcours de soutien contre le double comptage,
+  les faits publics de belote et les parties complètes console/web. SA/TA
+  conserve les règles et les donnes complètes de chaque bot. Les anciennes
+  matrices de décisions tactiques et de calibration ont été retirées.
+- La dernière carte automatique et le choix manuel avec plusieurs cartes
+  sont couverts par des cas représentatifs ; les règles de fourniture,
+  coupe et montée restent vérifiées dans `test_card_play_rules.py`, sans
+  les répéter dans `test_rules.py`.
+- Les vérifications de tablage, confidentialité, reconnexion, export et
+  contrôle du temps sont conservées : elles protègent des comportements
+  fonctionnels, indépendants du choix tactique des bots. Les deux scripts
+  autonomes de règles restent à lancer séparément des fichiers `unittest`.
+- Une reproduction ponctuelle aide au diagnostic ; elle ne doit pas devenir
+  automatiquement un nouveau test permanent. Évaluer le jeu de carte par
+  analyse des décisions et comparaison de donnes identiques au benchmark.
 
 ## TODO — Brooklyn defensive cutting variant (deferred)
 
@@ -107,12 +120,14 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `logo/` | Emblème source du 10 de trèfle (originaux) et icônes dérivées : favicons 16/32 px et icône Apple 180 px, recolorées aux couleurs du site. |
 | `frontend-github-pages/` | Copie statique de l'interface pour un backend distant. |
 | `supabase/setup.sql`, `SUPABASE.md` | Table `game_history` avec RLS et guide de mise en route des comptes (Render, GitHub Pages, Google plus tard). |
-| `tests/test_rules.py` | Script autonome de vérification des règles et scores. |
+| `tests/test_rules.py` | Script autonome : belote, arrondis et scores. |
+| `tests/test_card_play_rules.py` | Script autonome : fourniture, coupe, montée et gagnant d'un pli. |
 | `tests/test_autoplay.py` | Dernière carte automatique, singletons manuels et redistribution après quatre passes sur le web. |
 | `tests/test_claim.py` | Tablage, exploration des ordres légaux, équivalence des scores console/web et confidentialité des mains. |
 | `tests/test_game_export.py` | Parcours Socket.IO d'export JSON : donnes annulées, couleur/SA/TA, surcoinche, tablage, rejeu légal, scores et reconnexion. |
 | `tests/test_hand_order.py` | Tri par force, alternance rouge/noir et passage à l'ordre d'atout après les enchères. |
 | `tests/test_brooklyn.py` | Soutien compté une seule fois, faits publics de belote et parties complètes légales identiques console/web ; aucun choix tactique de carte figé. |
+| `tests/test_contract_modes.py` | Règles SA/TA, scores et annonces publiques lors de donnes complètes console/web pour chaque bot. |
 | `benchmarks/bots.py`, `benchmarks/README.md` | Comparaison reproductible des bots via le moteur web, calibration des contrats et diagnostic des entames à l'atout, sans toucher au serveur actif. |
 | `benchmarks/cardplay.py` | Donnes en dupliqué : mêmes cartes, historique d'enchères, contrat et entame ; comparaison du jeu v1/v3/v4, contrôles de défense et SA/TA. |
 | `tests/test_lobby.py` | Un parcours Socket.IO : changement de siège, bot restauré, conflit simultané, homonymes et reconnexion. |
