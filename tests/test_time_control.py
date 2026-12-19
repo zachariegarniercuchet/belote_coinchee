@@ -103,7 +103,7 @@ class TimeControlPlayTests(unittest.TestCase):
         room = seated_room()
         room.move_time_limit = 1
         room.total_time_limit = int(total_seconds)
-        session = GameSession(room, target_score=1000, fill_bots=False)
+        session = GameSession(room, target_score=1000)
         room.game_session = session
         session.sleep = Mock()
         session.broadcast = Mock()

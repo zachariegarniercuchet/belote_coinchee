@@ -403,8 +403,6 @@ input::placeholder { color: rgba(247,241,227,.4); }
 .lobby-settings { margin: 18px 0; }
 .row { display: flex; align-items: center; justify-content: space-between; font-size: 14px; margin-bottom: 10px; }
 .row select { width: auto; padding: 8px 10px; }
-.checkbox-row { justify-content: flex-start; gap: 10px; }
-.checkbox-row input { width: auto; }
 
 /* ---------- Jeu : coque plein écran portrait (100dvh, sans scroll) ---------- */
 #screen-game {
@@ -1506,8 +1504,6 @@ input:focus, select:focus { outline: 3px solid rgba(52, 116, 90, .15); border-co
 .lobby-sidebar .row { color: #45554b; font-size: 13px; }
 .lobby-sidebar .row select { border-color: #d7e0da; }
 .lobby-sidebar .hint { color: #76847b; opacity: 1; text-align: left; }
-.lobby-sidebar .checkbox-row { align-items: flex-start; line-height: 1.5; }
-.lobby-sidebar .checkbox-row input { margin-top: 3px; accent-color: #34745a; }
 .lobby-sidebar #btn-start { margin-top: 18px; }
 .visibility-picker { gap: 10px; }
 .vis-option {
@@ -1697,7 +1693,6 @@ input:focus, select:focus { outline-color: rgba(240,198,116,.2); border-color: v
 .lobby-sidebar .row { color: rgba(247,241,227,.82); }
 .lobby-sidebar .row select { border-color: rgba(247,241,227,.18); }
 .lobby-sidebar .hint { color: rgba(247,241,227,.58); }
-.lobby-sidebar .checkbox-row input { accent-color: var(--gold); }
 .vis-option { border-color: rgba(247,241,227,.16); background: rgba(0,0,0,.18); }
 .vis-option:has(input:checked) { border-color: var(--gold); background: rgba(217,164,65,.12); }
 .vis-option-text b { color: var(--cream); }

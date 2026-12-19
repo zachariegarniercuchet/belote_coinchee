@@ -498,7 +498,6 @@ def on_start_game(data):
     except (TypeError, ValueError):
         target_score = 1000
     target_score = max(100, min(target_score, 5000))
-    fill_bots = bool((data or {}).get("fill_bots", False))
     # Choix de bots par siège envoyés par le lobby ({seat: bot_id}) ; le
     # serveur ne retient que les ids valides, sur des sièges encore vides.
     raw_bots = (data or {}).get("bots") or {}
@@ -512,14 +511,6 @@ def on_start_game(data):
             if seat in PLAYER_SEATS and isinstance(bid, str) and is_valid_bot(bid.strip()):
                 bot_ids[seat] = bid.strip()
 
-    if not fill_bots and not room.players_ready():
-        socketio.emit(
-            "error_message",
-            {"message": "Il faut 4 joueurs aux 4 sièges (ou coche « compléter avec des bots »)."},
-            to=request.sid,
-        )
-        return
-
     room.target_score = target_score
     room.touch()
     # Mémorise les choix dans la room pour cohérence (lobby + reconnexion).
@@ -527,7 +518,7 @@ def on_start_game(data):
         for seat, bid in bot_ids.items():
             if not room.seats[seat].occupied:
                 room.bot_choices[seat] = bid
-    session = GameSession(room, target_score=target_score, fill_bots=True, bot_ids=bot_ids)
+    session = GameSession(room, target_score=target_score, bot_ids=bot_ids)
     room.game_session = session
     socketio.start_background_task(session.run)
 

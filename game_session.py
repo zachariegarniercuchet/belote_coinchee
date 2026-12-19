@@ -362,8 +362,7 @@ class NetworkGame(Game):
 class GameSession:
     """Pilote une NetworkGame pour un salon donné, et diffuse l'état à tous les sockets connectés."""
 
-    def __init__(self, room, target_score: int, fill_bots: bool = True,
-                 bot_ids: dict | None = None):
+    def __init__(self, room, target_score: int, bot_ids: dict | None = None):
         self.room = room
         self.ctx = GameContext()
         # Identifiant stable de la partie, diffusé avec l'état : il sert de
@@ -413,14 +412,12 @@ class GameSession:
             seat = room.seats[p]
             if seat.occupied:
                 players[p] = NetworkPlayer(p, self, seat.name)
-            elif fill_bots:
+            else:
                 # Même identité dans le salon et à table : prénom, famille, version.
                 bot_id = room_choices.get(p, DEFAULT_BOT_ID)
                 players[p] = create_bot(bot_id, p, name=get_bot_name(bot_id, p))
                 info = get_bot_info(bot_id if is_valid_bot(bot_id) else DEFAULT_BOT_ID)
                 self.bot_profiles[p] = {"id": info["id"], "avatar": info["avatars"][p]}
-            else:
-                raise ValueError("Sièges incomplets et remplissage par bots désactivé.")
         self.players = players
         self.game = NetworkGame(players, target_score=target_score, session=self)
 

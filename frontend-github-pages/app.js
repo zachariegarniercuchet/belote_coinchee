@@ -493,7 +493,6 @@
     socket.emit("start_game", {
       code: roomCode,
       target_score: parseInt(document.getElementById("target-score").value, 10),
-      fill_bots: document.getElementById("fill-bots").checked,
       bots: (lastLobbyState && lastLobbyState.bot_choices) || {},
     });
   });

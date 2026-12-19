@@ -43,7 +43,7 @@ class DeclarationTests(unittest.TestCase):
                 partner.emit("take_seat", {"code": code, "seat": 1})
 
                 # Fin de partie : le popup part vers Zacharie seul.
-                session = GameSession(room, 1000, fill_bots=True)
+                session = GameSession(room, 1000)
                 room.game_session = session
                 finish(session)
                 self.assertEqual([m["code"] for m in received(zach, "declaration_ask")], [code])
@@ -75,7 +75,7 @@ class DeclarationTests(unittest.TestCase):
                 self.assertIsNone(room.declaration_pending)
 
                 # Partie suivante : on redemande, et le refus n'envoie rien.
-                session2 = GameSession(room, 1000, fill_bots=True)
+                session2 = GameSession(room, 1000)
                 room.game_session = session2
                 finish(session2)
                 self.assertEqual(len(received(zach, "declaration_ask")), 1)
@@ -101,7 +101,7 @@ class DeclarationTests(unittest.TestCase):
                 zach.emit("take_seat", {"code": code, "seat": 0})
                 others[0].emit("take_seat", {"code": code, "seat": 1})
                 others[1].emit("take_seat", {"code": code, "seat": 2})
-                session = GameSession(room, 1000, fill_bots=True)
+                session = GameSession(room, 1000)
                 room.game_session = session
                 finish(session)
                 self.assertEqual(received(zach, "declaration_ask"), [])
@@ -114,7 +114,7 @@ class DeclarationTests(unittest.TestCase):
                 others[2].emit("join_lobby", {"code": code, "name": "Éloïse"})
                 zach.emit("take_seat", {"code": code, "seat": 0})
                 others[2].emit("take_seat", {"code": code, "seat": 1})
-                session = GameSession(room, 1000, fill_bots=True)
+                session = GameSession(room, 1000)
                 room.game_session = session
                 finish(session)
                 self.assertEqual(received(zach, "declaration_ask"), [])
