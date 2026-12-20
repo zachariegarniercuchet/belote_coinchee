@@ -259,6 +259,8 @@
       if (profile) profile.onclick = openProfile;
       const homeProfile = byId("btn-home-profile");
       if (homeProfile) homeProfile.onclick = openProfile;
+      const homeHistory = byId("btn-home-history");
+      if (homeHistory) homeHistory.onclick = openHistoryList;
       const logout = byId("btn-logout");
       if (logout) logout.onclick = signOut;
       prefillName(label);
@@ -503,17 +505,19 @@
         ? ""
         : (Number(row.winner_team) === Number(row.my_team) ? "history-win" : "history-loss");
       const salon = row.room_code ? " · salon " + escapeHtml(row.room_code) : "";
+      const id = row.id || row.game_id || "";
       return (
-        '<div class="history-item">' +
-        "<div>" +
-        '<div class="hist-when">' + escapeHtml(formatDate(row.played_at)) + salon + "</div>" +
-        '<div class="hist-meta ' + outcomeClass + '">' + outcome + " · " +
-        escapeHtml(row.donne_count || 0) + " donnes · " + escapeHtml(row.target_score || 0) + " pts</div>" +
-        "</div>" +
-        '<div class="hist-score" title="Équipe A – Équipe B">' +
+        '<button type="button" class="history-item history-clickable" data-history-id="' +
+        escapeHtml(id) + '" title="Voir le détail de la partie">' +
+        "<span class=\"hist-main\">" +
+        '<span class="hist-when">' + escapeHtml(formatDate(row.played_at)) + salon + "</span>" +
+        '<span class="hist-meta ' + outcomeClass + '">' + outcome + " · " +
+        escapeHtml(row.donne_count || 0) + " donnes · " + escapeHtml(row.target_score || 0) + " pts</span>" +
+        "</span>" +
+        '<span class="hist-score" title="Équipe A – Équipe B">' +
         escapeHtml(row.score_a || 0) + " – " + escapeHtml(row.score_b || 0) +
-        "</div>" +
-        "</div>"
+        "</span>" +
+        "</button>"
       );
     }
 
@@ -678,23 +682,11 @@
       }
       html += "</div>";
 
-      html += '<div class="profile-section"><h3>Historique des parties</h3>';
-      if (!rows.length) {
-        html += '<p class="history-empty">Aucune partie enregistrée pour l\'instant. ' +
-          "Ta prochaine partie terminée s'affichera ici, sur n'importe quel appareil.</p>";
-      } else {
-        const shown = rows.slice(0, 50);
-        html += '<div class="history-list profile-history">' + shown.map(historyItem).join("") + "</div>";
-        if (rows.length > shown.length) {
-          html += '<p class="profile-line">Les ' + shown.length + " dernières parties sur " + rows.length + ".</p>";
-        }
-      }
-      html += "</div>";
       body.innerHTML = html;
     }
 
     async function fetchGames(withSummaries) {
-      const columns = "played_at,room_code,target_score,donne_count,score_a,score_b,winner_team,my_team,my_seat" +
+      const columns = "id,game_id,played_at,room_code,target_score,donne_count,score_a,score_b,winner_team,my_team,my_seat" +
         (withSummaries ? ",game_data->deal_summaries" : "");
       const pageSize = 500;
       const rows = [];
@@ -709,6 +701,436 @@
         if (!data || data.length < pageSize) break;
       }
       return { rows: rows };
+    }
+
+    async function fetchGameDetail(id) {
+      const { data, error } = await client
+        .from("game_history")
+        .select("id,game_id,played_at,room_code,target_score,donne_count,score_a,score_b," +
+          "winner_team,my_team,my_seat,seat1,seat2,seat3,seat4,game_data")
+        .eq("id", id)
+        .maybeSingle();
+      if (error) return { error: error };
+      if (!data) return { error: { message: "Partie introuvable dans ton historique." } };
+      if (typeof data.game_data === "string") {
+        try { data.game_data = JSON.parse(data.game_data); } catch (error) { data.game_data = {}; }
+      }
+      return { row: data };
+    }
+
+    function renderHomeRecent(rows) {
+      const block = byId("home-recent-games-block");
+      const list = byId("home-recent-games");
+      if (!block || !list) return;
+      if (!rows.length) {
+        list.innerHTML = "";
+        block.classList.add("hidden");
+        return;
+      }
+      list.innerHTML = rows.slice(0, 5).map(historyItem).join("");
+      block.classList.remove("hidden");
+    }
+
+    // ----------------------------------------------------------------
+    // Écran d'historique complet et détail d'une partie (enchères + plis)
+    // ----------------------------------------------------------------
+    let historyRequest = 0;
+    let historyMode = "list";
+    let historyReturnTo = "home";
+    let historyListRows = null;
+    let historyDetailRow = null;
+    let historyDetailDealNumber = null;
+    let historyDetailStep = 0;
+
+    function ensureHistoryScreen() {
+      if (byId("screen-history")) return;
+      const section = document.createElement("section");
+      section.id = "screen-history";
+      section.className = "screen history-screen hidden";
+      section.innerHTML =
+        '<header class="site-header history-header">' +
+          '<button type="button" id="btn-history-back" class="btn btn-ghost history-back">← Retour</button>' +
+          '<div class="history-title-wrap">' +
+            '<span class="brand-mark" aria-hidden="true">♠</span>' +
+            '<div class="brand-copy">' +
+              '<strong id="history-screen-title">Historique des parties</strong>' +
+              '<small id="history-screen-subtitle"></small>' +
+            "</div>" +
+          "</div>" +
+          '<span class="history-header-spacer" aria-hidden="true"></span>' +
+        "</header>" +
+        '<main class="history-main"><div id="history-view"></div></main>';
+      document.body.appendChild(section);
+      byId("btn-history-back").addEventListener("click", historyBack);
+    }
+
+    function setHistoryHeader(title, subtitle) {
+      const titleEl = byId("history-screen-title");
+      if (titleEl) titleEl.textContent = title;
+      const sub = byId("history-screen-subtitle");
+      if (sub) {
+        sub.textContent = subtitle || "";
+        sub.classList.toggle("hidden", !subtitle);
+      }
+    }
+
+    function showHistoryScreen() {
+      ensureHistoryScreen();
+      const home = byId("screen-home");
+      if (home) home.classList.add("hidden");
+      byId("screen-history").classList.remove("hidden");
+      window.scrollTo(0, 0);
+    }
+
+    function hideHistoryScreen() {
+      const section = byId("screen-history");
+      if (section) section.classList.add("hidden");
+      const home = byId("screen-home");
+      if (home) home.classList.remove("hidden");
+      window.scrollTo(0, 0);
+    }
+
+    function historyBack() {
+      historyRequest++;
+      if (historyMode === "detail" && historyReturnTo === "list") {
+        renderHistoryList();
+        return;
+      }
+      hideHistoryScreen();
+    }
+
+    async function openHistoryList() {
+      ensureHistoryScreen();
+      const request = ++historyRequest;
+      historyMode = "list";
+      historyDetailRow = null;
+      setHistoryHeader("Historique des parties", displayName());
+      showHistoryScreen();
+      const view = byId("history-view");
+      view.innerHTML = '<p class="history-empty">Chargement de l\'historique…</p>';
+      try {
+        const result = await fetchGames(false);
+        if (request !== historyRequest) return;
+        if (result.error) {
+          view.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(result.error)) + "</p>";
+          return;
+        }
+        historyListRows = result.rows || [];
+        renderHistoryList();
+      } catch (error) {
+        if (request !== historyRequest) return;
+        view.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(error)) + "</p>";
+        console.warn("[auth] historique indisponible :", error);
+      }
+    }
+
+    function renderHistoryList() {
+      historyMode = "list";
+      historyDetailRow = null;
+      setHistoryHeader("Historique des parties", displayName());
+      const view = byId("history-view");
+      if (!view) return;
+      const rows = historyListRows || [];
+      if (!rows.length) {
+        view.innerHTML = '<p class="history-empty">Aucune partie enregistrée pour l\'instant. ' +
+          "Ta prochaine partie terminée s'affichera ici, sur n'importe quel appareil.</p>";
+      } else {
+        view.innerHTML =
+          '<p class="history-page-count">' + rows.length +
+          (rows.length === 1 ? " partie enregistrée" : " parties enregistrées") + "</p>" +
+          '<div class="history-list history-page-list">' + rows.map(historyItem).join("") + "</div>";
+      }
+      window.scrollTo(0, 0);
+    }
+
+    async function openGameDetail(id, returnTo) {
+      if (!id) return;
+      ensureHistoryScreen();
+      const request = ++historyRequest;
+      historyReturnTo = returnTo === "list" ? "list" : "home";
+      historyMode = "detail";
+      historyDetailRow = null;
+      historyDetailDealNumber = null;
+      historyDetailStep = 0;
+      setHistoryHeader("Détail de la partie", "");
+      showHistoryScreen();
+      const view = byId("history-view");
+      view.innerHTML = '<p class="history-empty">Chargement de la partie…</p>';
+      try {
+        const result = await fetchGameDetail(id);
+        if (request !== historyRequest) return;
+        if (result.error) {
+          view.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(result.error)) + "</p>";
+          return;
+        }
+        historyDetailRow = result.row;
+        renderGameDetail();
+      } catch (error) {
+        if (request !== historyRequest) return;
+        view.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(error)) + "</p>";
+        console.warn("[auth] détail de partie indisponible :", error);
+      }
+    }
+
+    function detailNames(row) {
+      const gameData = (row && row.game_data) || {};
+      const players = gameData.players || {};
+      const names = {};
+      ["0", "1", "2", "3"].forEach(seat => {
+        const p = players[seat];
+        names[seat] = (p && p.name) || row["seat" + (Number(seat) + 1)] ||
+          ("Joueur " + (Number(seat) + 1));
+      });
+      return names;
+    }
+
+    function detailDeals(row) {
+      const gameData = (row && row.game_data) || {};
+      const deals = Array.isArray(gameData.deals) ? gameData.deals.slice() : [];
+      return deals
+        .filter(deal => deal && deal.contract && Array.isArray(deal.tricks))
+        .sort((a, b) => Number(a.number) - Number(b.number));
+    }
+
+    function detailBidLabel(entry) {
+      if (entry.label) return entry.label;
+      switch (entry.type) {
+        case "PASSE": return "Passe";
+        case "COINCHE": return "Coinché";
+        case "SURCOINCHE": return "Surcoinché";
+        default: {
+          const base = entry.is_capot ? "Capot" : String(entry.points ?? "");
+          const suitSymbol = {
+            PIQUE: "♠", COEUR: "♥", TREFLE: "♣", CARREAU: "♦",
+            SANS_ATOUT: "SA", TOUT_ATOUT: "TA",
+          }[entry.suit] || "";
+          return (base + " " + (entry.symbol || suitSymbol)).trim();
+        }
+      }
+    }
+
+    function cumulativeScores(deals, upTo) {
+      let a = 0;
+      let b = 0;
+      for (const deal of deals) {
+        if (Number(deal.number) > upTo) break;
+        const res = deal.result;
+        if (!res || !res.scores) return null;
+        a += Number(res.scores["0"]) || 0;
+        b += Number(res.scores["1"]) || 0;
+      }
+      return [a, b];
+    }
+
+    function renderGameDetail() {
+      const row = historyDetailRow;
+      const view = byId("history-view");
+      if (!row || !view) return;
+      const names = detailNames(row);
+      const deals = detailDeals(row);
+      const mySeat = row.my_seat === null || row.my_seat === undefined ? null : Number(row.my_seat);
+      const outcome = (row.my_team === null || row.my_team === undefined)
+        ? "Sur le plateau"
+        : (Number(row.winner_team) === Number(row.my_team) ? "Victoire" : "Défaite");
+      const outcomeClass = (row.my_team === null || row.my_team === undefined)
+        ? ""
+        : (Number(row.winner_team) === Number(row.my_team) ? "history-win" : "history-loss");
+      const person = seat => escapeHtml(names[String(seat)]) + (mySeat === seat ? " (toi)" : "");
+      let html =
+        '<section class="game-detail-summary">' +
+          '<div class="detail-summary-head">' +
+            '<div>' +
+              '<h2 class="detail-title">Partie du ' + escapeHtml(formatDate(row.played_at)) + "</h2>" +
+              '<p class="detail-meta">' +
+                (row.room_code ? "Salon " + escapeHtml(row.room_code) + " · " : "") +
+                escapeHtml(row.donne_count || deals.length || 0) + " donnes · objectif " +
+                escapeHtml(row.target_score || 0) + " pts" +
+              "</p>" +
+            "</div>" +
+            '<div class="detail-score ' + outcomeClass + '"><span>' + outcome + "</span><b>" +
+              escapeHtml(row.score_a || 0) + " – " + escapeHtml(row.score_b || 0) + "</b></div>" +
+          "</div>" +
+          '<div class="detail-teams">' +
+            '<div class="detail-team detail-team-a' + (Number(row.winner_team) === 0 ? " winner" : "") + '">' +
+              "<span>Équipe A</span><strong>" + person(0) + " et " + person(2) + "</strong></div>" +
+            '<div class="detail-team detail-team-b' + (Number(row.winner_team) === 1 ? " winner" : "") + '">' +
+              "<span>Équipe B</span><strong>" + person(1) + " et " + person(3) + "</strong></div>" +
+          "</div>" +
+        "</section>";
+      if (!deals.length) {
+        html += '<p class="history-empty">Le détail des donnes n\'est pas disponible pour cette partie.</p>';
+        view.innerHTML = html;
+        window.scrollTo(0, 0);
+        return;
+      }
+      if (!deals.some(deal => Number(deal.number) === Number(historyDetailDealNumber))) {
+        historyDetailDealNumber = Number(deals[deals.length - 1].number);
+        historyDetailStep = 0;
+      }
+      html +=
+        '<label class="hand-review-picker detail-deal-picker" for="game-detail-deal">Manche ' +
+          '<select id="game-detail-deal">' +
+            deals.map(deal => '<option value="' + escapeHtml(deal.number) + '">Donne n°' +
+              escapeHtml(deal.number) + "</option>").join("") +
+          "</select>" +
+        "</label>" +
+        '<div id="game-detail-deal-view"></div>';
+      view.innerHTML = html;
+      const select = byId("game-detail-deal");
+      select.value = String(historyDetailDealNumber);
+      select.addEventListener("change", () => {
+        historyDetailDealNumber = Number(select.value);
+        historyDetailStep = 0;
+        renderHistoryDeal();
+      });
+      renderHistoryDeal();
+      window.scrollTo(0, 0);
+    }
+
+    function renderHistoryDeal() {
+      const row = historyDetailRow;
+      const container = byId("game-detail-deal-view");
+      if (!row || !container) return;
+      const deals = detailDeals(row);
+      const deal = deals.find(item => Number(item.number) === Number(historyDetailDealNumber));
+      if (!deal) return;
+      const names = detailNames(row);
+      const c = deal.contract || {};
+      const res = deal.result || null;
+      const coinche = c.coinche_state && c.coinche_state !== "NONE"
+        ? (c.coinche_state === "SURCOINCHE" ? " · Surcoinché" : " · Coinché")
+        : "";
+      let html = '<section class="detail-deal-card">' +
+        '<p class="detail-contract"><strong>Contrat :</strong> ' +
+          escapeHtml((c.is_capot ? "Capot" : c.points) + " " + c.symbol) +
+          " (" + escapeHtml(names[String(c.player)] || "") + ")" + escapeHtml(coinche) +
+        "</p>";
+      if (res) {
+        const teamName = Number(res.declarer_team) === 0 ? "Équipe A" : "Équipe B";
+        html += '<p class="detail-result ' + (res.success ? "success" : "failed") + '">' +
+          (res.success ? "Contrat réussi" : "Contrat chuté") + " (" + teamName + ")" +
+          " · Points de la donne : A " + escapeHtml(res.team_points ? res.team_points["0"] : "—") +
+          " · B " + escapeHtml(res.team_points ? res.team_points["1"] : "—") +
+          "</p>";
+        const cumulative = cumulativeScores(deals, Number(deal.number));
+        if (cumulative) {
+          html += '<p class="detail-cumulative">Score cumulé après cette donne : <b>Équipe A ' +
+            cumulative[0] + " – Équipe B " + cumulative[1] + "</b></p>";
+        }
+      }
+      if (deal.claimed) {
+        html += '<p class="detail-claimed">Fin tablée : les derniers plis sont résolus automatiquement.</p>';
+      }
+      html += "</section>";
+
+      html += '<section class="detail-auction"><h3>Enchères</h3>';
+      const bids = Array.isArray(deal.bidding_history) ? deal.bidding_history : [];
+      if (bids.length) {
+        if (deal.dealer !== null && deal.dealer !== undefined) {
+          html += '<p class="detail-dealer">Donneur : ' + escapeHtml(names[String(deal.dealer)] || "") + "</p>";
+        }
+        html += '<ol class="bid-history">' + bids.map(entry => {
+          const seat = Number(entry.seat);
+          const type = String(entry.type || "").toLowerCase();
+          return '<li class="bid-entry bid-' + escapeHtml(type) + '">' +
+            '<span class="bid-seat">' + escapeHtml(names[String(seat)] || ("Joueur " + (seat + 1))) + "</span>" +
+            '<span class="bid-label">' + escapeHtml(detailBidLabel(entry)) + "</span></li>";
+        }).join("") + "</ol>";
+      } else {
+        html += '<p class="history-empty">Historique des enchères non enregistré pour cette partie ' +
+          "(antérieure à son ajout).</p>";
+      }
+      html += "</section>";
+
+      html += '<section class="detail-replay"><div id="history-replay"></div></section>';
+      container.innerHTML = html;
+      renderHistoryReplay(deal);
+    }
+
+    function renderHistoryReplay(deal) {
+      const row = historyDetailRow;
+      const container = byId("history-replay");
+      if (!row || !deal || !container) return;
+      const names = detailNames(row);
+      const mySeat = row.my_seat === null || row.my_seat === undefined ? null : Number(row.my_seat);
+      const viewer = Number.isInteger(mySeat) ? mySeat : 0;
+      const c = deal.contract || {};
+      const tricks = Array.isArray(deal.tricks) ? deal.tricks : [];
+      const step = Math.max(0, Math.min(historyDetailStep, tricks.length));
+      historyDetailStep = step;
+      const currentTrick = step ? tricks[step - 1] : null;
+      const tablePlays = currentTrick && Array.isArray(currentTrick.plays) ? currentTrick.plays : [];
+      const playedIds = new Set(tricks.slice(0, step)
+        .flatMap(trick => (trick.plays || []).map(play => play.card.id)));
+      const points = step && currentTrick && currentTrick.team_points
+        ? currentTrick.team_points : { "0": 0, "1": 0 };
+      const counter = team => '<aside class="review-team-score" data-team="' + team +
+        '" aria-label="Points de la donne, équipe ' + (team === 0 ? "A" : "B") + '">' +
+        "<small>Équipe " + (team === 0 ? "A" : "B") + "</small><b>" +
+        escapeHtml(points[String(team)] ?? 0) + "</b><small>points</small></aside>";
+      const status = step === 0 ? "Mains de départ" :
+        "Pli " + step + " / " + tricks.length + " · Remporté par " +
+        (names[String(currentTrick.winner)] || "") + " · Équipe " +
+        (Number(currentTrick.winner) % 2 === 0 ? "A" : "B");
+      const symbols = { PIQUE: "♠", COEUR: "♥", TREFLE: "♣", CARREAU: "♦" };
+      const ranks = { V: "J", D: "Q", R: "K" };
+      const panels = [0, 1, 2, 3].map(seat => {
+        const initialHand = (deal.hands && deal.hands[String(seat)]) || [];
+        const hand = initialHand.filter(card => !playedIds.has(card.id));
+        const suits = [...new Set([...initialHand.map(card => card.suit), ...Object.keys(symbols)])];
+        const rows = suits.map(suit => {
+          const cards = hand.filter(card => card.suit === suit);
+          const red = suit === "COEUR" || suit === "CARREAU";
+          return '<div class="review-suit' + (red ? " review-red" : "") +
+            (suit === c.suit || c.suit === "TOUT_ATOUT" ? " review-trump" : "") + '">' +
+            '<span class="review-symbol" title="' + suit + '">' + symbols[suit] + "</span>" +
+            '<span class="review-ranks">' +
+            (cards.length
+              ? cards.map(card => "<span>" + escapeHtml(ranks[card.rank] || card.rank) + "</span>").join("")
+              : '<span class="review-void">—</span>') + "</span></div>";
+        }).join("");
+        const panel = '<section class="review-hand" data-position="' + ((seat - viewer + 4) % 4) +
+          '" data-team="' + (seat % 2) + '"><h3>' +
+          escapeHtml(names[String(seat)] + (mySeat === seat ? " (toi)" : "")) + "</h3>" + rows + "</section>";
+        return (seat - viewer + 4) % 4 === 2
+          ? '<div class="review-north-row">' + counter(0) + panel + counter(1) + "</div>" : panel;
+      }).join("");
+      const centre = '<div class="review-trick" aria-label="Cartes du pli">' +
+        tablePlays.map((play, index) => {
+          const card = play.card || {};
+          return '<div class="review-play' + (card.color === "red" ? " review-red" : "") +
+            (play.seat === currentTrick.winner ? " review-winning" : "") +
+            '" data-position="' + ((Number(play.seat) - viewer + 4) % 4) +
+            '" title="' + escapeHtml(names[String(play.seat)] || "") + '"><small>' + (index + 1) +
+            "</small><b>" + escapeHtml(ranks[card.rank] || card.rank || "") + "</b><span>" +
+            escapeHtml(card.symbol || "") + "</span></div>";
+        }).join("") +
+        (tablePlays.length ? "" : "<small>Pli suivant pour voir<br>les cartes jouées</small>") + "</div>";
+      container.innerHTML =
+        '<div class="review-navigation detail-navigation">' +
+          '<button type="button" id="history-step-prev" class="btn btn-small" aria-label="Pli précédent"' +
+            (step === 0 ? " disabled" : "") + ">" +
+            '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+            '<polyline points="15 5 8 12 15 19" /></svg></button>' +
+          '<button type="button" id="history-step-next" class="btn btn-small" aria-label="Pli suivant"' +
+            (step === tricks.length ? " disabled" : "") + ">" +
+            '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+            '<polyline points="9 5 16 12 9 19" /></svg></button>' +
+        "</div>" +
+        '<p id="history-step-status" role="status">' + escapeHtml(status) + "</p>" +
+        '<div class="hand-review-table review-replaying">' + panels +
+          '<div class="review-centre">' + centre + "</div></div>" +
+        '<p class="review-score-caption">Points de la donne · belotes et dix de der compris</p>';
+      const prev = byId("history-step-prev");
+      const next = byId("history-step-next");
+      if (prev) prev.addEventListener("click", () => {
+        historyDetailStep--;
+        renderHistoryReplay(deal);
+      });
+      if (next) next.addEventListener("click", () => {
+        historyDetailStep++;
+        renderHistoryReplay(deal);
+      });
     }
 
     let homeDashboardRequest = 0;
@@ -758,6 +1180,7 @@
       message.textContent = stats.games
         ? "Statistiques de " + displayName() + "."
         : "Aucune partie terminée.";
+      renderHomeRecent(result.rows || []);
       statsPanel.classList.remove("hidden");
     }
 
@@ -902,6 +1325,21 @@
     // ----------------------------------------------------------------
     // Écoute de session
     // ----------------------------------------------------------------
+    document.addEventListener("click", event => {
+      const item = event.target.closest("[data-history-id]");
+      if (!item) return;
+      const id = item.getAttribute("data-history-id");
+      if (!id) return;
+      const historyScreen = byId("screen-history");
+      const inHistory = historyScreen && !historyScreen.classList.contains("hidden");
+      openGameDetail(id, inHistory ? "list" : "home");
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      const historyScreen = byId("screen-history");
+      if (historyScreen && !historyScreen.classList.contains("hidden")) historyBack();
+    });
+
     client.auth.onAuthStateChange((event, nextSession) => {
       session = nextSession || null;
       api.session = session;
