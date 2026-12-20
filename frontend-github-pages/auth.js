@@ -220,7 +220,10 @@
       const value = name.slice(0, 20);
       ["join-name", "create-name"].forEach(id => {
         const input = byId(id);
-        if (input && !input.value.trim()) input.value = value;
+        if (input && !input.value.trim()) {
+          input.value = value;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        }
       });
     }
 

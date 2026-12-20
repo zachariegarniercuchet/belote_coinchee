@@ -193,6 +193,19 @@ button {
 .public-room-phase.playing { background: rgba(217,164,65,.25); color: var(--gold-light); }
 .public-room-phase.waiting { background: rgba(127,216,166,.2); color: var(--team-a); }
 .public-room-meta { margin-left: auto; font-size: 11.5px; opacity: .7; text-align: right; }
+.public-room-join {
+  flex-shrink: 0;
+  margin-left: 2px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.public-room-join:hover:not(:disabled) { background: var(--gold-light); }
+.public-room-join:disabled { opacity: .4; cursor: not-allowed; }
 
 .tab-panel label {
   display: block;
@@ -1419,6 +1432,8 @@ input:focus, select:focus { outline: 3px solid rgba(52, 116, 90, .15); border-co
 .public-room-phase.playing { background: #fff4dc; color: #8c661d; }
 .public-room-phase.waiting { background: #e7f3eb; color: #28664d; }
 .public-room-meta { color: #78857d; font-size: 11px; opacity: 1; }
+.public-room-join { background: #2f7455; color: #fff; }
+.public-room-join:hover:not(:disabled) { background: #28664d; }
 .public-card .hint { margin-bottom: 0; color: #758279; opacity: 1; }
 
 .home-sidebar { display: grid; gap: 14px; padding-top: 8px; }
@@ -1569,6 +1584,7 @@ input:focus, select:focus { outline: 3px solid rgba(52, 116, 90, .15); border-co
   .public-card { margin-top: 16px; padding: 18px 16px; }
   .public-room { flex-wrap: wrap; }
   .public-room-meta { width: 100%; margin-left: 0; text-align: left; }
+  .public-room-join { margin-left: auto; }
   .lobby-site-header { margin-bottom: 18px; }
   .lobby-header { padding: 14px; }
   .room-code { font-size: 29px; }
@@ -1661,6 +1677,8 @@ input:focus, select:focus { outline-color: rgba(240,198,116,.2); border-color: v
 .public-room-phase.playing { background: rgba(217,164,65,.18); color: var(--gold-light); }
 .public-room-phase.waiting { background: rgba(127,216,166,.14); color: var(--team-a); }
 .public-room-meta { color: rgba(247,241,227,.58); }
+.public-room-join { background: var(--gold); color: var(--ink); }
+.public-room-join:hover:not(:disabled) { background: var(--gold-light); }
 .public-card .hint { color: rgba(247,241,227,.58); }
 .home-panel-copy { color: rgba(247,241,227,.68); }
 .dashboard-kpis > div { background: rgba(0,0,0,.2); }

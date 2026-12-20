@@ -1039,3 +1039,17 @@ vérifie deux donnes passées, le donneur suivant, les phases, scores et états 
   `test_card_play_rules.py` 17/0 — OK. `/api/bots` contrôlé avec le client
   de test Flask : 11 bots dont `neuro_v1` et `neuro_v2`. Vérification
   navigateur non faite.
+
+## Mise à jour du 19 décembre 2026 — rejoindre un salon public depuis l'annuaire
+
+- Chaque ligne de `public_rooms` affiche désormais un bouton visible
+  « Rejoindre » (`joinPublicRoom`) au lieu de rendre toute la ligne cliquable.
+  Il rejoint sans saisir de code, en utilisant le prénom du champ
+  `join-name` de l'onglet « Rejoindre ».
+- Le bouton est désactivé tant que ce prénom est vide ; la saisie le réactive
+  (`input`/`change`), y compris après le préremplissage du compte par
+  `auth.js` (qui émet un événement `input`). Les deux frontends portent le
+  même comportement et le même style clair/sombre.
+- Vérification navigateur **faite** (Chromium local) : bouton présent,
+  désactivé sans prénom, activé après saisie, clic menant au bon salon sans
+  renseigner le code ; `node --check` OK sur les quatre fichiers JS.
