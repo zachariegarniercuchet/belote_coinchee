@@ -795,8 +795,10 @@ et **Créer un compte** en haut à droite ; la modale propose aussi
 **Mot de passe oublié** (lien email, puis écran « Nouveau mot de passe »).
 Une session reste ouverte d'une visite à l'autre, le prénom du compte
 pré-remplit les champs de jeu, et les comptes connectés voient leurs
-statistiques principales sur l'accueil ainsi que **Profil** et
-**Déconnexion**. Le profil inclut les statistiques détaillées et l'historique.
+statistiques principales sur l'accueil, les 5 dernières parties cliquables et
+un bouton vers l'écran **Historique** dédié (toutes les parties, détail des
+enchères et rejeu des 8 plis par donne) ainsi que **Profil** et
+**Déconnexion**. Le profil n'affiche plus que les statistiques détaillées.
 Chaque partie terminée insère une ligne dans
 `game_history` (clé anti-doublon `game_id` diffusée par `GameSession`) :
 aucune écriture n'a lieu en mode invité. L'inscription est ouverte ; la

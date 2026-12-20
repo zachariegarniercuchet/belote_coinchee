@@ -221,9 +221,11 @@ par défaut et il ne dépend de rien. Si les variables `SUPABASE_URL` et
 `SUPABASE_ANON_KEY` sont renseignées (Render ou PowerShell local), les boutons
 **Se connecter** et **Créer un compte** apparaissent en haut à droite :
 inscription email + mot de passe, mot de passe oublié et prénom mémorisé.
-Après connexion, le tableau de bord affiche les statistiques principales ;
-**Profil** ouvre les statistiques détaillées et les 50 parties récentes,
-consultables depuis n'importe quel appareil. Voir
+Après connexion, le tableau de bord affiche les statistiques principales, les
+5 dernières parties cliquables et un bouton **Voir tout l'historique** ; cet
+écran dédié liste toutes les parties et permet de rouvrir chaque donne
+(enchères, mains, 8 plis). **Profil** n'affiche plus que les statistiques
+détaillées, consultables depuis n'importe quel appareil. Voir
 [SUPABASE.md](SUPABASE.md) pour la mise en route (une requête SQL et deux
 variables d'environnement) et le détail de ce qui est enregistré. Ajouter une
 connexion Google plus tard est également décrit dans ce document.
