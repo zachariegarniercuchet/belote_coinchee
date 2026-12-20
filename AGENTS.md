@@ -993,3 +993,25 @@ vérifie deux donnes passées, le donneur suivant, les phases, scores et états 
   18/0 ; `test_card_play_rules.py` 17/0 ; `node --check` OK sur les quatre
   fichiers JS. Vérification navigateur non faite ; la page servie et les routes
   d'images ont été contrôlées avec le client de test Flask.
+
+## Mise à jour du 19 décembre 2026 — début de donne après récapitulatif
+
+- Bug intermittent signalé : après le récapitulatif de fin de donne, la donne
+  suivante démarre parfois sans afficher la main. Cause identifiée : le dernier
+  `dismiss_recap` diffusait encore l'état `donne_end` (main vide) depuis le
+  thread Socket.IO pendant que le thread de jeu diffusait déjà la nouvelle
+  donne ; l'ancien état pouvait arriver en dernier et effacer les cartes.
+- Correctif serveur : `GameSession.dismiss_recap` ne diffuse plus quand tous
+  les sièges sont prêts (le thread de jeu diffuse seul la donne suivante), gèle
+  les validations une fois prêt pour ignorer un clic tardif, et `broadcast()`
+  est sérialisé par `_broadcast_lock` avec un `state_seq` croissant dans chaque
+  état.
+- Correctif client (les deux `app.js`) : `state_update` ignore un état plus
+  ancien que le dernier appliqué pour la même partie (`game_id`), ce qui empêche
+  toute diffusion concurrente de retirer la main affichée.
+- Tests : `test_claim.py` (le dernier « Prêt » ne rediffuse plus l'ancien
+  récapitulatif et un clic tardif est ignoré), `test_spectators.py`
+  (`state_seq` croissant), `test_autoplay.py`, `test_game_export.py`,
+  `test_lobby.py`, `test_time_control.py`, `test_hand_order.py`,
+  `test_room_links.py` — OK ; `node --check` OK sur les quatre fichiers JS.
+  Vérification navigateur non faite pour ce correctif.

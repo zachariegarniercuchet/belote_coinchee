@@ -66,6 +66,8 @@
   } catch (err) { /* stockage illisible : on reste sur l'accueil */ }
   let lastLobbyState = null;
   let lastRenderedState = null;
+  let lastStateGameId = null;
+  let lastStateSeq = -1;
   let dismissedDonneNumber = null;
   let recapState = null;
   let recapDonneNumber = null;
@@ -512,6 +514,8 @@
   function resetGameView() {
     clearRedealAnimation();
     resetBeloteBubbles();
+    lastStateGameId = null;
+    lastStateSeq = -1;
     recapState = null;
     recapDonneNumber = null;
     handReviewState = null;
@@ -1890,6 +1894,17 @@
 
   socket.on("state_update", state => {
     if (state.code !== roomCode) return;
+    if (state.game_id !== lastStateGameId) {
+      lastStateGameId = state.game_id;
+      lastStateSeq = -1;
+    }
+    if (typeof state.state_seq === "number") {
+      // Un état plus ancien (ex. ancien récapitulatif diffusé en concurrence
+      // avec le début de la donne suivante) ne doit jamais écraser l'état
+      // courant ni retirer la main affichée.
+      if (state.state_seq <= lastStateSeq) return;
+      lastStateSeq = state.state_seq;
+    }
     showScreen("screen-game");
     renderGame(state);
     // Compte connecté : enregistre la fin de partie (no-op en mode invité).

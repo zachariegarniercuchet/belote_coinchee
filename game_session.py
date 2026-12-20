@@ -382,6 +382,13 @@ class GameSession:
         self._pending_choice = None
         self._recap_closed = threading.Event()
         self._recap_pending_seats = set()
+        self._recap_accepting = False
+        # Toute diffusion est sérialisée et numérotée : même si un gestionnaire
+        # Socket.IO (reconnexion, dernier « Prêt »…) et le thread de jeu
+        # diffusent en même temps, le client peut ignorer un état plus ancien
+        # que celui déjà affiché.
+        self._broadcast_lock = threading.RLock()
+        self._state_seq = 0
 
         # Réglages figés au démarrage : échiquier de temps (secondes, 0 =
         # illimité) et choix de bots — priorité à l'argument explicite, sinon
@@ -505,6 +512,7 @@ class GameSession:
         self._recap_closed.wait()
         with self._lock:
             self._recap_pending_seats.clear()
+            self._recap_accepting = False
 
     def prepare_recap(self):
         with self.room.lock:
@@ -517,6 +525,7 @@ class GameSession:
                 }
         with self._lock:
             self._recap_pending_seats = pending
+            self._recap_accepting = bool(pending)
             if not pending:
                 self._recap_closed.set()
 
@@ -532,14 +541,22 @@ class GameSession:
         if self.ctx.phase != "donne_end" or self.game.finished:
             return
         with self._lock:
+            if not self._recap_accepting:
+                return
             if seat in self._recap_pending_seats:
                 self._recap_pending_seats.remove(seat)  # le siège est prêt
             else:
                 self._recap_pending_seats.add(seat)     # le siège n'est plus prêt
-            if not self._recap_pending_seats:
+            all_ready = not self._recap_pending_seats
+            if all_ready:
+                # Geler le récapitulatif : le thread de jeu va diffuser l'état
+                # complet de la donne suivante. Ne jamais rediffuser ici un
+                # état donne_end (main vide) qui pourrait arriver après elle.
+                self._recap_accepting = False
                 self._recap_closed.set()
-        # Prévenir les autres joueurs du changement d'état de ce siège.
-        self.broadcast()
+        if not all_ready:
+            # Prévenir les autres joueurs du changement d'état de ce siège.
+            self.broadcast()
 
     def _recap_pending_names(self):
         """{siège: prénom} des joueurs qui n'ont pas encore validé le récapitulatif."""
@@ -995,33 +1012,39 @@ class GameSession:
         return payload
 
     def broadcast(self):
-        common = self._build_common()
-        with self.room.lock:
-            seats_snapshot = {k: (v.sid, v.name) for k, v in self.room.seats.items()}
-            seated_sids = {sid for sid, _name in seats_snapshot.values() if sid}
-            # Un spectateur qui aurait repris un siège n'est plus spectateur.
-            spectator_sids = [sid for sid in self.room.spectators if sid not in seated_sids]
+        # Sérialisé : l'ordre d'émission suit l'ordre des numéros d'état, et un
+        # état construit par un autre thread ne peut pas écraser un état plus
+        # récent côté client.
+        with self._broadcast_lock:
+            self._state_seq += 1
+            common = self._build_common()
+            common["state_seq"] = self._state_seq
+            with self.room.lock:
+                seats_snapshot = {k: (v.sid, v.name) for k, v in self.room.seats.items()}
+                seated_sids = {sid for sid, _name in seats_snapshot.values() if sid}
+                # Un spectateur qui aurait repris un siège n'est plus spectateur.
+                spectator_sids = [sid for sid in self.room.spectators if sid not in seated_sids]
 
-        for seat in PLAYER_SEATS:
-            sid, _name = seats_snapshot[seat]
-            if sid:
-                socketio.emit("state_update", self._build_for_player(common, seat), to=sid)
+            for seat in PLAYER_SEATS:
+                sid, _name = seats_snapshot[seat]
+                if sid:
+                    socketio.emit("state_update", self._build_for_player(common, seat), to=sid)
 
-        board_sid, _ = seats_snapshot["board"]
-        if board_sid:
-            payload = dict(common)
-            payload.update({
-                "your_seat": "board", "your_hand": [], "your_turn": False,
-                "legal_bid_actions": [], "legal_card_ids": [],
-            })
-            socketio.emit("state_update", payload, to=board_sid)
+            board_sid, _ = seats_snapshot["board"]
+            if board_sid:
+                payload = dict(common)
+                payload.update({
+                    "your_seat": "board", "your_hand": [], "your_turn": False,
+                    "legal_bid_actions": [], "legal_card_ids": [],
+                })
+                socketio.emit("state_update", payload, to=board_sid)
 
-        # Spectateurs : la table publique, sans main ni aucune action possible.
-        if spectator_sids:
-            payload = dict(common)
-            payload.update({
-                "your_seat": "spectator", "your_hand": [], "your_turn": False,
-                "legal_bid_actions": [], "legal_card_ids": [],
-            })
-            for sid in spectator_sids:
-                socketio.emit("state_update", payload, to=sid)
+            # Spectateurs : la table publique, sans main ni aucune action possible.
+            if spectator_sids:
+                payload = dict(common)
+                payload.update({
+                    "your_seat": "spectator", "your_hand": [], "your_turn": False,
+                    "legal_bid_actions": [], "legal_card_ids": [],
+                })
+                for sid in spectator_sids:
+                    socketio.emit("state_update", payload, to=sid)
