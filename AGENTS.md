@@ -94,7 +94,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `belote/scoring.py` | Belote, dix de der, capot et score d'une donne. |
 | `belote/game.py` | `Donne`, `DonneLog`, `Game`, cumul et fin de partie pour le moteur synchrone. |
 | `belote/player.py`, `belote/human_cli.py` | Interface `Player` et joueur humain en console. |
-| `belote/bots/` | Bots classiques et Spark ; catalogue/fabriques dans `registry.py`. `neuro/` : NeuroBot (`neuro_v1`), réseau appris en inférence NumPy, poids `weights/neuro_v1.npz` versionnés ; test `tests/test_neuro_bot.py`. |
+| `belote/bots/` | Bots classiques et Spark ; catalogue/fabriques dans `registry.py`. `neuro/` : NeuroBot (`neuro_v1`, `neuro_v2`), réseaux appris en inférence NumPy, poids `weights/neuro_v1.npz` et `weights/neuro_v2.npz` versionnés ; test `tests/test_neuro_bot.py`. |
 | `cli.py` | Lancement d'une partie en console, humains et bots. |
 | `server.py` | Application Flask, routes HTTP et événements Socket.IO. |
 | `extensions.py` | Instance Socket.IO partagée, mode `threading` et configuration CORS. |
@@ -307,7 +307,7 @@ le salon et la partie. Les versions restent dans les métadonnées et le
 sélecteur pour distinguer les moteurs. Garder les identifiants API inchangés :
 `spark`/`spark_v1` à `spark_v3` sont de Belote v0 à v3 (aristos).
 Les bots historiques ont Zach pour auteur ; la famille Brooklyn (`brooklyn_v1`
-à `brooklyn_v5`) est de David (Miles, Nora, Eli, Maya), et Neuro (`neuro_v1`)
+à `brooklyn_v5`) est de David (Miles, Nora, Eli, Maya), et Neuro (`neuro_v1`, `neuro_v2`)
 est de Zach (Ada, Alan, Grace, Kurt, thème Machines). West (`random`) et
 Bohème (`heuristic`) sont archivés dans `ARCHIVED_BOTS` : leur code et leurs
 anciens portraits restent dans le dépôt, mais ils ne sont plus exposés par le
@@ -1015,3 +1015,27 @@ vérifie deux donnes passées, le donneur suivant, les phases, scores et états 
   `test_lobby.py`, `test_time_control.py`, `test_hand_order.py`,
   `test_room_links.py` — OK ; `node --check` OK sur les quatre fichiers JS.
   Vérification navigateur non faite pour ce correctif.
+
+## Mise à jour du 19 décembre 2026 — Neuro v2 (agent v4)
+
+- Ajout du meilleur agent v4 du dépôt de recherche `formalisme_coinche`
+  (`v4_teach_scratch`, 7432 itérations, enseignant double-dummy pour le jeu de
+  la carte) comme **nouveau** bot `neuro_v2` (« Neuro v2 »), sans modifier
+  `neuro_v1`. Poids NumPy exportés dans `belote/bots/weights/neuro_v2.npz`
+  (3,8 Mo, sans torch) et versionnés pour Render ; `NeuroBot` accepte
+  désormais un paramètre `weights` (`WEIGHTS_V2`). Les donnes Sans Atout /
+  Tout Atout restent confiées à de Belote v3.
+- Choix du modèle : `v4_teach_scratch` est n°1 du grand benchmark duplicate
+  (`experiments/results/bench/REPORT.md`, +72,7 contre +70,6 pour
+  `v4_teach_w3`) et nettement devant contre les bots du groupe (+96,6 contre
+  +85,0 face à `spark_v3` ; +104,7 contre +90,9 face à `brooklyn_v4`) ;
+  `v4_teach_w3` n'est que +1,38 devant en face-à-face et coinche, alors que
+  `v4_teach_scratch` ne coinche jamais.
+- Parité vérifiée entre l'inférence NumPy `neuro_v2` et le checkpoint PyTorch
+  v4 sur 60 donnes (120 tables, contre Spark v3) : 60/60 identiques,
+  0 repli.
+- Tests : `test_neuro_bot.py` (les deux versions `neuro_v1`/`neuro_v2`,
+  SA/TA et replis), `test_lobby.py`, `test_rules.py` 18/0,
+  `test_card_play_rules.py` 17/0 — OK. `/api/bots` contrôlé avec le client
+  de test Flask : 11 bots dont `neuro_v1` et `neuro_v2`. Vérification
+  navigateur non faite.

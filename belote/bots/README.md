@@ -15,8 +15,8 @@
 | `registry.py`  | `BOT_REGISTRY` : le catalogue officiel + fabriques                   |
 | `contract_modes.py` | Jeu SA/TA sur informations publiques, distinct des anciennes politiques à une couleur |
 | `brooklyn_modes.py` | Ouvertures et soutien SA/TA communs aux quatre Brooklyn ; crédits publics non réutilisables |
-| `neuro/`       | `NeuroBot` (`neuro_v1`) — réseau appris par auto-jeu (dépôt de recherche `formalisme_coinche`), inférence NumPy ; SA/TA confiés au bot par défaut |
-| `weights/`     | Poids des bots appris. `neuro_v1.npz` (3,8 Mo, NumPy) est **versionné** : Render le déploie depuis git (voir §3) |
+| `neuro/`       | `NeuroBot` (`neuro_v1`, `neuro_v2`) — réseaux appris par auto-jeu (dépôt de recherche `formalisme_coinche`), inférence NumPy ; SA/TA confiés au bot par défaut |
+| `weights/`     | Poids des bots appris. `neuro_v1.npz` (agent v3b) et `neuro_v2.npz` (agent v4 `v4_teach_scratch`, meilleur v4 du grand benchmark), 3,8 Mo chacun en NumPy, sont **versionnés** : Render les déploie depuis git (voir §3) |
 
 Pour la stratégie Brooklyn, les premiers benchmarks et la correction des
 notifications du moteur web identifiée pendant ces comparaisons, voir
@@ -75,8 +75,8 @@ un niveau estimé, pas un classement mesuré. Les bots historiques sont de Zach 
 l'ancienne entrée `spark` est présentée comme de Belote v0, sans modifier son code.
 Les familles actives sont de Belote (aristos, `spark` et `spark_v1` à
 `spark_v3`), Brooklyn (`brooklyn_v1` à `brooklyn_v5`, auteur David,
-Miles/Nora/Eli/Maya, portraits new-yorkais) et Neuro (`neuro_v1`, Machines,
-Ada/Alan/Grace/Kurt, portraits robot). West (`random`) et Bohème (`heuristic`)
+Miles/Nora/Eli/Maya, portraits new-yorkais) et Neuro (`neuro_v1` et
+`neuro_v2`, Machines, Ada/Alan/Grace/Kurt, portraits robot). West (`random`) et Bohème (`heuristic`)
 sont archivés dans `ARCHIVED_BOTS` : leur code et leurs anciens portraits
 restent dans le dépôt, mais ils ne figurent plus dans le catalogue ni dans le
 sélecteur ; un ancien identifiant retombe sur le bot par défaut. Les noms des
@@ -114,8 +114,9 @@ Le jour où un bot a besoin de fichiers de poids (`*.pt`, `*.onnx`…) :
    polluer le dépôt. Versionne uniquement les petits fichiers
    (config, tokenizer…).
    Exception : un bot **publié sur le site** doit avoir ses poids dans git,
-   car Render construit depuis le dépôt. `neuro_v1.npz` (3,8 Mo, sans torch)
-   est donc versionné ; garder ces fichiers petits (NumPy, float32).
+   car Render construit depuis le dépôt. `neuro_v1.npz` et `neuro_v2.npz`
+   (3,8 Mo chacun, sans torch) sont donc versionnés ; garder ces fichiers
+   petits (NumPy, float32).
 
 2. **Charge-les dans ton bot** (`belote/bots/mon_bot.py`) :
    ```python

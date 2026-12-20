@@ -1,8 +1,11 @@
 """NeuroBot : bot appris par renforcement (auto-jeu PPO sur donnes double-dummy), inférence NumPy.
 
-Provenance : dépôt de recherche `formalisme_coinche` (agent v3b, graine 3, 9000 itérations), poids
-exportés dans `belote/bots/weights/neuro_v1.npz`. Le réseau ne voit que sa main et les événements
-publics (enchères, cartes jouées, annonces de belote), comme un joueur humain.
+Provenance : dépôt de recherche `formalisme_coinche`.
+- `neuro_v1.npz` : agent v3b, graine 3, 9000 itérations ;
+- `neuro_v2.npz` : agent v4 `v4_teach_scratch`, enseignant double-dummy pour le jeu de la carte,
+  7432 itérations (meilleur v4 du grand benchmark).
+Le réseau ne voit que sa main et les événements publics (enchères, cartes jouées, annonces de
+belote), comme un joueur humain.
 
 Fonctionnement :
 - un « miroir » (`vecenv.VecCoinche` à une partie, ne contenant QUE la main du bot) rejoue chaque
@@ -36,6 +39,7 @@ from .vecenv import A_CAPOT0, A_CARD0, A_COINCHE, A_PASS, A_SURCOINCHE, VecCoinc
 log = logging.getLogger(__name__)
 
 WEIGHTS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "weights", "neuro_v1.npz")
+WEIGHTS_V2 = os.path.join(os.path.dirname(os.path.dirname(__file__)), "weights", "neuro_v2.npz")
 SUITS = [Suit.PIQUE, Suit.COEUR, Suit.CARREAU, Suit.TREFLE]
 RANKS = [Rank.SEPT, Rank.HUIT, Rank.NEUF, Rank.DIX, Rank.VALET, Rank.DAME, Rank.ROI, Rank.AS]
 _NET: dict[str, NeuroNet] = {}

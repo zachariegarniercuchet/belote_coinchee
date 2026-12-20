@@ -194,6 +194,18 @@ BOT_REGISTRY: dict[str, dict] = {
         "names": ["Ada", "Alan", "Grace", "Kurt"],
         "factory": lambda seat, name: _neuro_bot_v1(seat, name),
     },
+    "neuro_v2": {
+        "label": "Neuro v2",
+        "family": "Neuro",
+        "theme": "Machines",
+        "avatars": _NEURO_PORTRAITS,
+        "version": "v2",
+        "author": "Zach",
+        "description": "Réseau v4 entraîné avec un enseignant double-dummy pour le jeu de la carte (meilleur agent du grand benchmark) : enchères et jeu de la carte à la couleur. Les donnes Sans Atout / Tout Atout sont confiées à de Belote v3.",
+        "level": 5,
+        "names": ["Ada", "Alan", "Grace", "Kurt"],
+        "factory": lambda seat, name: _neuro_bot_v2(seat, name),
+    },
 }
 
 
@@ -257,6 +269,11 @@ def _brooklyn_bot_v5(seat: int, name: str) -> Player:
 def _neuro_bot_v1(seat: int, name: str) -> Player:
     from .neuro.bot import NeuroBot  # importe numpy : seulement à la création du bot
     return NeuroBot(seat, name=name)
+
+
+def _neuro_bot_v2(seat: int, name: str) -> Player:
+    from .neuro.bot import WEIGHTS_V2, NeuroBot
+    return NeuroBot(seat, name=name, weights=WEIGHTS_V2)
 
 
 # --- API publique ------------------------------------------------------------
