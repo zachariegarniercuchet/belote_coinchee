@@ -844,13 +844,22 @@ class GameSession:
         return [
             {
                 "number": number,
+                "dealer": log.dealer,
+                "first_player": (log.dealer + 1) % 4,
                 "contract": {
                     "player": log.contract.player,
+                    "team": log.contract.team,
                     "points": log.contract.points,
                     "suit": log.contract.suit.name,
                     "symbol": log.contract.suit.symbol(),
                     "is_capot": log.contract.is_capot,
+                    "coinche_state": log.contract.coinche_state.name,
+                    "coinche_by_team": log.contract.coinche_by_team,
                 },
+                "bidding_history": [
+                    {"seat": seat, **bid_action_to_dict(action, index)}
+                    for index, (seat, action) in enumerate(log.bidding_history)
+                ],
                 "hands": {
                     str(seat): [card_to_dict(card) for card in sorted_hand(hand, log.contract.suit)]
                     for seat, hand in log.initial_hands.items()
