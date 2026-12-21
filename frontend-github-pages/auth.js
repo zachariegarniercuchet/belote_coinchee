@@ -16,8 +16,16 @@
     "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js";
   const cfg = window.BELOTE_SUPABASE || {};
 
-  // API appelée par app.js pour enregistrer la fin d'une partie.
-  const api = { enabled: false, session: null, recordGameEnd() {} };
+  // API appelée par app.js pour enregistrer la fin d'une partie et lire les
+  // notes BeloElo (bots et compte connecté).
+  const api = {
+    enabled: false,
+    session: null,
+    recordGameEnd() {},
+    getBotRating() { return null; },
+    getHumanRating() { return null; },
+    currentUserId() { return null; },
+  };
   window.BeloteAuth = api;
 
   function byId(id) {
@@ -91,6 +99,239 @@
     let mode = "login";
     const attempts = new Map();   // game_id -> tentatives d'enregistrement
     const savedGames = new Set(); // game_id déjà enregistrés (anti-doublon)
+
+    // ----------------------------------------------------------------
+    // BeloElo : cache des notes des bots (lecture publique) et de la
+    // note du compte connecté (RLS : chacun ne lit que la sienne).
+    // ----------------------------------------------------------------
+    const botRatings = new Map(); // bot_id -> { rating, games }
+    let humanRating = null;       // { rating, games } du compte connecté
+    let humanRatingUserId = null;
+    let humanRatingError = false;
+    let humanRatingRequest = 0;
+    let botRatingsRequested = false;
+
+    function finiteNumber(value) {
+      const number = Number(value);
+      return Number.isFinite(number) ? number : null;
+    }
+
+    function formatRating(value) {
+      const number = finiteNumber(value);
+      return number === null ? "—" : number.toFixed(1);
+    }
+
+    function formatGames(games) {
+      const number = Math.max(0, Math.round(Number(games) || 0));
+      return number.toLocaleString("fr-FR") + (number > 1 ? " parties" : " partie");
+    }
+
+    function ratingEntryText(entry) {
+      if (!entry) return "";
+      return "BeloElo : " + formatRating(entry.rating) + " · " + formatGames(entry.games);
+    }
+
+    function dispatchBeloElo() {
+      const bots = {};
+      botRatings.forEach((value, key) => { bots[key] = Object.assign({}, value); });
+      try {
+        window.dispatchEvent(new CustomEvent("belote-beloelo-updated", {
+          detail: {
+            bots: bots,
+            human: humanRating ? Object.assign({}, humanRating) : null,
+          },
+        }));
+      } catch (error) { /* navigateur sans CustomEvent : sans conséquence */ }
+    }
+
+    function notifyAuthChanged() {
+      try {
+        window.dispatchEvent(new CustomEvent("belote-auth-changed", {
+          detail: {
+            userId: (session && session.user && session.user.id) || null,
+          },
+        }));
+      } catch (error) { /* navigateur sans CustomEvent : sans conséquence */ }
+    }
+
+    async function fetchBotRatings() {
+      if (botRatingsRequested) return;
+      botRatingsRequested = true;
+      try {
+        const { data, error } = await client
+          .from("beloelo_players")
+          .select("bot_id,rating,games")
+          .eq("kind", "bot");
+        if (error) {
+          botRatingsRequested = false;
+          console.warn("[beloelo] notes des bots indisponibles :", error.message);
+          return;
+        }
+        botRatings.clear();
+        for (const row of data || []) {
+          if (!row || !row.bot_id) continue;
+          const rating = finiteNumber(row.rating);
+          if (rating === null) continue;
+          botRatings.set(String(row.bot_id), {
+            rating: rating,
+            games: Math.max(0, Number(row.games) || 0),
+          });
+        }
+        dispatchBeloElo();
+      } catch (error) {
+        botRatingsRequested = false;
+        console.warn("[beloelo] notes des bots indisponibles :", error);
+      }
+    }
+
+    async function fetchHumanRating() {
+      const request = ++humanRatingRequest;
+      if (!session || !session.user) {
+        humanRating = null;
+        humanRatingUserId = null;
+        humanRatingError = false;
+        renderHumanRating();
+        dispatchBeloElo();
+        return;
+      }
+      const userId = session.user.id;
+      humanRatingError = false;
+      try {
+        const { data, error } = await client
+          .from("beloelo_players")
+          .select("rating,games")
+          .eq("kind", "human")
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (request !== humanRatingRequest || !session || !session.user || session.user.id !== userId) return;
+        if (error) {
+          humanRatingError = true;
+          renderHumanRating();
+          console.warn("[beloelo] note du compte indisponible :", error.message);
+          return;
+        }
+        const rating = data ? finiteNumber(data.rating) : null;
+        humanRating = {
+          rating: rating === null ? 1500 : rating,
+          games: data ? Math.max(0, Number(data.games) || 0) : 0,
+        };
+        humanRatingUserId = userId;
+        renderHumanRating();
+        dispatchBeloElo();
+      } catch (error) {
+        if (request !== humanRatingRequest) return;
+        humanRatingError = true;
+        renderHumanRating();
+        console.warn("[beloelo] note du compte indisponible :", error);
+      }
+    }
+
+    function humanRatingLine() {
+      if (!session) return "";
+      if (humanRating) return ratingEntryText(humanRating);
+      return humanRatingError ? "BeloElo indisponible" : "BeloElo : chargement…";
+    }
+
+    function profileBeloEloHtml() {
+      const rating = humanRating ? formatRating(humanRating.rating) : "…";
+      const games = humanRating
+        ? formatGames(humanRating.games) + " jouée" + (humanRating.games > 1 ? "s" : "")
+        : (humanRatingError ? "Indisponible" : "Chargement…");
+      return (
+        '<div class="profile-section" id="profile-beloelo">' +
+        '<h3>Classement BeloElo</h3>' +
+        '<p class="profile-beloelo-line"><b id="profile-beloelo-rating">' + escapeHtml(rating) +
+        '</b><span id="profile-beloelo-games">' + escapeHtml(games) + "</span></p>" +
+        "</div>"
+      );
+    }
+
+    function renderHumanRating() {
+      const home = byId("home-beloelo");
+      if (home) {
+        if (!session) {
+          home.textContent = "";
+          home.classList.add("hidden");
+        } else {
+          home.textContent = humanRatingLine();
+          home.classList.remove("hidden");
+        }
+      }
+      const profileRating = byId("profile-beloelo-rating");
+      const profileGames = byId("profile-beloelo-games");
+      if (profileRating && profileGames && session) {
+        profileRating.textContent = humanRating ? formatRating(humanRating.rating) : "…";
+        profileGames.textContent = humanRating
+          ? formatGames(humanRating.games) + " jouée" + (humanRating.games > 1 ? "s" : "")
+          : (humanRatingError ? "Indisponible" : "Chargement…");
+      }
+    }
+
+    function applyBeloEloResult(result) {
+      if (!result || !result.applied) return;
+      const ratings = result.ratings || {};
+      const games = result.games || {};
+      let changed = false;
+      for (const key of Object.keys(ratings)) {
+        const rating = finiteNumber(ratings[key]);
+        if (rating === null) continue;
+        const count = Math.max(0, Number(games[key]) || 0);
+        if (key.indexOf("bot:") === 0) {
+          botRatings.set(key.slice(4), { rating: rating, games: count });
+          changed = true;
+        } else if (key.indexOf("user:") === 0 && session && session.user &&
+                   key === "user:" + session.user.id) {
+          humanRating = { rating: rating, games: count };
+          humanRatingUserId = session.user.id;
+          humanRatingError = false;
+          changed = true;
+        }
+      }
+      if (changed) {
+        renderHumanRating();
+        dispatchBeloElo();
+      }
+    }
+
+    async function recordBeloElo(state, gameId, scores) {
+      const botProfiles = state.bot_profiles || {};
+      const accounts = state.seat_accounts || {};
+      const mySeat = Number.isInteger(state.your_seat) ? state.your_seat : null;
+      const currentUserId = (session && session.user && session.user.id) || null;
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const participants = ["0", "1", "2", "3"].map(seatKey => {
+        if (Object.prototype.hasOwnProperty.call(botProfiles, seatKey)) {
+          const profile = botProfiles[seatKey] || {};
+          if (profile.id) return { kind: "bot", bot_id: String(profile.id) };
+          return { kind: "guest" };
+        }
+        let accountId = accounts[seatKey];
+        // Repli si l'état ne contient pas encore seat_accounts : le siège
+        // du joueur connecté lui appartient.
+        if (!accountId && currentUserId && mySeat !== null && Number(seatKey) === mySeat) {
+          accountId = currentUserId;
+        }
+        if (typeof accountId === "string" && uuidPattern.test(accountId)) {
+          return { kind: "human", user_id: accountId.toLowerCase() };
+        }
+        return { kind: "guest" };
+      });
+      try {
+        const { data, error } = await client.rpc("beloelo_apply_game", {
+          p_game_id: gameId,
+          p_participants: participants,
+          p_score_a: Number(scores["0"]) || 0,
+          p_score_b: Number(scores["1"]) || 0,
+        });
+        if (error) {
+          console.warn("[beloelo] partie non classée :", error.message);
+          return;
+        }
+        applyBeloEloResult(data);
+      } catch (error) {
+        console.warn("[beloelo] partie non classée :", error);
+      }
+    }
 
     const MODES = {
       login: {
@@ -199,6 +440,29 @@
       return raw.indexOf("@") !== -1 ? raw.split("@")[0] : raw;
     }
 
+    function avatarInitial(name) {
+      const raw = String(name || "").trim();
+      return raw ? raw.charAt(0).toUpperCase() : "?";
+    }
+
+    function avatarColor(name) {
+      let hash = 0;
+      for (const ch of String(name || "")) hash = ((hash << 5) - hash + ch.charCodeAt(0)) | 0;
+      return "hsl(" + (Math.abs(hash) % 360) + ", 70%, 52%)";
+    }
+
+    function storedAvatar() {
+      try { return localStorage.getItem("belote_avatar"); } catch (error) { return null; }
+    }
+
+    function avatarButton(id, name) {
+      const stored = storedAvatar();
+      const image = stored
+        ? '<img id="' + id + '-img" class="auth-avatar-img" src="' + escapeHtml(stored) + '" alt="Avatar">'
+        : '<span id="' + id + '-mark" class="auth-avatar-mark" aria-hidden="true">' + escapeHtml(avatarInitial(name)) + "</span>";
+      return '<button type="button" id="' + id + '" class="auth-avatar" aria-label="Mon profil" title="Mon profil">' + image + "</button>";
+    }
+
     // ------------------------------------------------------------------
     // Identité anonyme : un identifiant stable généré une fois par
     // navigateur (localStorage). Il sert de player_id pour enregistrer les
@@ -232,6 +496,13 @@
       if (!area) return;
       const dashboard = byId("home-account-dashboard");
       if (dashboard) dashboard.classList.remove("hidden");
+      const accountId = (session && session.user && session.user.id) || null;
+      if (humanRatingUserId !== accountId) {
+        humanRating = null;
+        humanRatingUserId = accountId;
+        humanRatingError = false;
+      }
+      renderHumanRating();
       if (!session) {
         area.innerHTML =
           '<div class="auth-guest">' +
@@ -251,20 +522,32 @@
       const email = (session.user && session.user.email) || label;
       area.innerHTML =
         '<div class="auth-user-row">' +
-        '<span class="auth-user-name" title="' + escapeHtml(email) + '">' + escapeHtml(label) + "</span>" +
-        '<button type="button" id="btn-profile" class="auth-chip">Profil</button>' +
+        avatarButton("btn-profile", label) +
+        '<span id="btn-profile-name" class="auth-user-name" title="' + escapeHtml(email) + '">' + escapeHtml(label) + "</span>" +
         '<button type="button" id="btn-logout" class="auth-chip">Déconnexion</button>' +
         "</div>";
       const profile = byId("btn-profile");
       if (profile) profile.onclick = openProfile;
-      const homeProfile = byId("btn-home-profile");
-      if (homeProfile) homeProfile.onclick = openProfile;
+      const profileName = byId("btn-profile-name");
+      if (profileName) profileName.onclick = openProfile;
       const homeHistory = byId("btn-home-history");
       if (homeHistory) homeHistory.onclick = openHistoryList;
       const logout = byId("btn-logout");
       if (logout) logout.onclick = signOut;
       prefillName(label);
+      fetchHumanRating();
       refreshHomeDashboard();
+      const dashboardTitle = byId("home-dashboard-title");
+      if (dashboardTitle) {
+        dashboardTitle.style.cursor = "pointer";
+        dashboardTitle.title = "Voir le profil complet";
+        dashboardTitle.role = "button";
+        dashboardTitle.tabIndex = 0;
+        dashboardTitle.onclick = openProfile;
+        dashboardTitle.onkeydown = event => { if (event.key === "Enter") openProfile(); };
+      }
+      const mark = byId("btn-profile-mark");
+      if (mark) mark.style.backgroundColor = avatarColor(label);
     }
 
     async function signOut() {
@@ -534,8 +817,21 @@
       overlay.className = "overlay interactive hidden";
       overlay.innerHTML =
         '<div class="overlay-box profile-box" role="dialog" aria-modal="true" aria-labelledby="profile-title">' +
+        '<div class="profile-head">' +
+        '<button type="button" id="profile-avatar" class="profile-avatar" aria-label="Avatar du profil" title="Changer l\'avatar">' +
+        '<img id="profile-avatar-img" class="profile-avatar-img hidden" src="" alt="Avatar">' +
+        '<span id="profile-avatar-mark" class="profile-avatar-mark" aria-hidden="true">👤</span>' +
+        '</button>' +
+        '<div class="profile-identity">' +
         '<h2 id="profile-title">Mon profil</h2>' +
         '<p id="profile-name" class="profile-name"></p>' +
+        '</div>' +
+        '</div>' +
+        '<div id="profile-avatar-pick" class="profile-avatar-pick hidden">' +
+        '<label class="profile-avatar-label" for="profile-avatar-file">Changer l\'avatar</label>' +
+        '<input type="file" id="profile-avatar-file" accept="image/*">' +
+        '<p class="profile-avatar-hint">L’image reste sur cet appareil : elle n’est envoyée sur aucun serveur.</p>' +
+        '</div>' +
         '<div id="profile-body"></div>' +
         '<button id="btn-profile-close" class="btn btn-primary" type="button">Fermer</button>' +
         "</div>";
@@ -641,6 +937,8 @@
         '<div class="profile-kpi"><b>' + stats.pointsAgainst + "</b><span>points adverses</span></div>" +
         '<div class="profile-kpi"><b>' + signedDiff + "</b><span>différentiel</span></div>" +
         "</div>";
+
+      html += profileBeloEloHtml();
 
       html += '<div class="profile-section"><h3>Réussite des contrats</h3>';
       if (!stats.contracts.deals) {
@@ -1184,11 +1482,71 @@
       statsPanel.classList.remove("hidden");
     }
 
+    function renderProfileAvatar() {
+      const name = displayName();
+      const stored = storedAvatar();
+      const applyAvatar = (id) => {
+        const btn = byId(id);
+        const img = byId(id + "-img");
+        const mark = byId(id + "-mark");
+        if (!btn) return;
+        btn.style.backgroundColor = stored ? "" : avatarColor(name);
+        if (img && mark) {
+          if (stored) {
+            img.src = stored;
+            img.classList.remove("hidden");
+            mark.classList.add("hidden");
+          } else {
+            mark.textContent = avatarInitial(name);
+            mark.style.backgroundColor = avatarColor(name);
+            mark.classList.remove("hidden");
+            img.classList.add("hidden");
+            img.src = "";
+          }
+        }
+      };
+      applyAvatar("profile-avatar");
+      applyAvatar("btn-profile");
+      const pick = byId("profile-avatar-pick");
+      if (pick) pick.classList.add("hidden");
+      const avatarBtn = byId("profile-avatar");
+      if (avatarBtn) {
+        avatarBtn.onclick = event => {
+          event.stopPropagation();
+          const pick = byId("profile-avatar-pick");
+          if (pick) pick.classList.toggle("hidden");
+        };
+      }
+      const file = byId("profile-avatar-file");
+      if (file) {
+        file.onchange = event => {
+          const picked = event.target.files && event.target.files[0];
+          if (!picked) return;
+          if (!picked.type || !picked.type.startsWith("image/")) {
+            toast("Sélectionne une image (PNG, JPEG, WEBP…).");
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            try { localStorage.setItem("belote_avatar", reader.result); } catch (error) { /* stockage indisponible */ }
+            renderProfileAvatar();
+            file.value = "";
+            const pick = byId("profile-avatar-pick");
+            if (pick) pick.classList.add("hidden");
+            toast("Avatar mis à jour.");
+          };
+          reader.onerror = () => toast("Impossible de lire l'image.");
+          reader.readAsDataURL(picked);
+        };
+      }
+    }
+
     async function openProfile() {
       ensureProfileOverlay();
       const body = byId("profile-body");
       const nameEl = byId("profile-name");
       if (nameEl) nameEl.textContent = displayName();
+      renderProfileAvatar();
       if (body) body.innerHTML = '<p class="history-empty">Chargement…</p>';
       toggle("profile-overlay", true);
       try {
@@ -1293,6 +1651,10 @@
         game_data: gameData || null,
       };
 
+      // Classement BeloElo : lancé sans bloquer l'historique ; l'anti-doublon
+      // de la fonction SQL repose sur game_id.
+      recordBeloElo(state, gameId, scores);
+
       savedGames.add(gameId);
       const tries = (attempts.get(gameId) || 0) + 1;
       attempts.set(gameId, tries);
@@ -1349,7 +1711,19 @@
         setMode("recovery");
         toggle("auth-overlay", true);
       }
+      notifyAuthChanged();
     });
+
+    api.getBotRating = function getBotRating(botId) {
+      const entry = botRatings.get(String(botId));
+      return entry ? Object.assign({}, entry) : null;
+    };
+    api.getHumanRating = function getHumanRating() {
+      return humanRating ? Object.assign({}, humanRating) : null;
+    };
+    api.currentUserId = function currentUserId() {
+      return (session && session.user && session.user.id) || null;
+    };
 
     const { data } = await client.auth.getSession();
     session = data.session;
@@ -1357,6 +1731,8 @@
     api.computeStats = computeStats;
     api.enabled = true;
     renderAccount();
+    fetchBotRatings();
+    notifyAuthChanged();
     const area = byId("auth-area");
     if (area) area.classList.remove("hidden");
   }

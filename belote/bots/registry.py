@@ -38,6 +38,27 @@ Factory = Callable[[int, str], Player]
 
 DEFAULT_BOT_ID = "spark_v3"
 
+# Notes BeloElo initiales des bots, issues de la simulation de 20 000 parties
+# par bot (formalisme_coinche/experiments/results/beloelo/final_ranking.csv).
+# Elles servent de valeurs d'affichage tant que la base Supabase n'a pas de
+# note persistée, et de graine pour la table `beloelo_players`.
+BELOELO_DEFAULTS: dict[str, dict[str, float | int]] = {
+    "spark": {"rating": 968.14, "games": 20105},
+    "spark_v1": {"rating": 1066.51, "games": 20001},
+    "spark_v2": {"rating": 1128.93, "games": 20084},
+    "spark_v3": {"rating": 1173.91, "games": 20005},
+    "brooklyn_v1": {"rating": 1121.97, "games": 20117},
+    "brooklyn_v2": {"rating": 1053.91, "games": 20081},
+    "brooklyn_v3": {"rating": 1269.53, "games": 20094},
+    "brooklyn_v4": {"rating": 1164.53, "games": 20029},
+    "brooklyn_v5": {"rating": 1142.53, "games": 20010},
+    "neuro_v1": {"rating": 1392.54, "games": 20088},
+    "neuro_v2": {"rating": 1475.45, "games": 20058},
+    "neuro_v3": {"rating": 2120.20, "games": 20126},
+    "heuristic": {"rating": 941.57, "games": 20133},
+    "random": {"rating": -575.05, "games": 20004},
+}
+
 _WEST_PORTRAITS = ["west-buck.png", "west-daisy.png", "west-hank.png", "west-bonnie.png"]
 _BOHEME_PORTRAITS = ["boheme-basile.png", "boheme-alma.png", "boheme-marceau.png", "boheme-suzon.png"]
 _BELOTE_PORTRAITS = ["belote-charles.png", "belote-alienor.png", "belote-octave.png", "belote-apolline.png"]
@@ -301,10 +322,13 @@ def is_valid_bot(bot_id: str) -> bool:
 
 def get_bot_info(bot_id: str) -> dict:
     entry = BOT_REGISTRY[bot_id]  # lève KeyError si inconnu : volontaire
+    beloelo = BELOELO_DEFAULTS.get(bot_id, {"rating": 1500.0, "games": 0})
     return {"id": bot_id, "label": entry["label"],
             "family": entry["family"], "version": entry["version"], "author": entry["author"],
             "theme": entry["theme"], "avatars": list(entry["avatars"]),
             "description": entry["description"], "level": entry["level"],
+            "beloelo_rating": float(beloelo["rating"]),
+            "beloelo_games": int(beloelo["games"]),
             "names": [get_bot_name(bot_id, seat) for seat in range(4)]}
 
 

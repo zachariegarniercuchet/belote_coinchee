@@ -497,7 +497,7 @@ class GameSession:
         if not taken:
             return
         with self._lock:
-            for seat, _sid, name in taken:
+            for seat, _sid, name, _user_id in taken:
                 self.players[seat] = NetworkPlayer(seat, self, name)
                 # Le portrait du bot ne doit plus apparaître à table.
                 self.bot_profiles.pop(seat, None)
@@ -915,6 +915,12 @@ class GameSession:
     def _build_common(self):
         ctx = self.ctx
         board_seat = self.room.seats.get("board")
+        with self.room.lock:
+            seat_accounts = {
+                str(seat): (self.room.seats[seat].user_id
+                            if self.room.seats[seat].occupied else None)
+                for seat in PLAYER_SEATS
+            }
         # Each pair has its OWN disclosure boundary: announcing hearts must
         # not leak a still-hidden spade pair in TA.
         announced_suits = {entry.get("suit") for entry in ctx.belote_announcements}
@@ -942,6 +948,9 @@ class GameSession:
             },
             "board_present": bool(board_seat and board_seat.occupied),
             "bot_profiles": {str(seat): dict(profile) for seat, profile in self.bot_profiles.items()},
+            # UUID de compte Supabase par siège humain (None pour un invité
+            # ou un siège tenu par un bot) : sert au classement BeloElo.
+            "seat_accounts": seat_accounts,
             # Spectateurs présents et sièges de bot promis à un spectateur.
             "spectator_count": self.room.spectator_count(),
             "pending_takeovers": {str(seat): name for seat, name

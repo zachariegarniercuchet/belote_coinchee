@@ -289,6 +289,32 @@ input::placeholder { color: rgba(247,241,227,.4); }
   font-weight: 600;
 }
 .auth-chip-primary { background: var(--gold); color: var(--ink); border-color: transparent; }
+.auth-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.14);
+  background: rgba(255,255,255,.07);
+  color: var(--cream);
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.auth-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
+}
+.auth-avatar-mark { line-height: 1; display: inline-block; }
+.auth-user-name { cursor: pointer; }
+.auth-user-name:hover { text-decoration: underline; }
+#home-dashboard-title { cursor: pointer; }
+#home-dashboard-title:hover { text-decoration: underline; }
 
 /* ---------- Lobby ---------- */
 #screen-lobby { padding: 20px 16px 40px; }
@@ -397,6 +423,7 @@ input::placeholder { color: rgba(247,241,227,.4); }
 }
 .bot-info-box h2 { margin: 0 0 4px; color: var(--gold-light); }
 .bot-info-engine { font-size: 12px; opacity: .6; margin: 0 0 10px; }
+.bot-info-beloelo { font-size: 13px; font-weight: 700; margin: 2px 0 8px; }
 .bot-info-author { color: var(--gold-light); margin: 8px 0; }
 .bot-avatar {
   display: block;
@@ -1098,7 +1125,16 @@ input::placeholder { color: rgba(247,241,227,.4); }
 .history-empty { font-size: 13px; opacity: .7; line-height: 1.5; margin: 6px 0; }
 #profile-overlay .overlay-box { max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; }
 .profile-box { max-width: 480px; }
-.profile-name { font-size: 13px; opacity: .7; margin: -4px 0 10px; }
+.profile-name { font-size: 13px; opacity: .7; margin: 2px 0 0; }
+.profile-head { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; flex-wrap: wrap; }
+.profile-head #profile-title { margin: 0; font-size: 19px; font-weight: 800; }
+.profile-avatar { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--gold); background: #101c2b; color: var(--cream); display: grid; place-items: center; font-size: 20px; cursor: pointer; flex: 0 0 auto; }
+.profile-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
+.profile-avatar-mark { line-height: 1; display: inline-block; }
+.profile-identity { flex: 1; min-width: 0; }
+.profile-avatar-pick { margin: 8px 0 12px; font-size: 13px; }
+.profile-avatar-label { display: block; margin: 0 0 4px; font-weight: 600; cursor: pointer; }
+.profile-avatar-hint { font-size: 11px; opacity: .65; line-height: 1.4; }
 .profile-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 14px; }
 .profile-kpi {
   background: rgba(0,0,0,.22);
@@ -1123,6 +1159,9 @@ input::placeholder { color: rgba(247,241,227,.4); }
 .profile-table tfoot td { font-weight: 700; color: var(--gold-light); }
 .profile-line { font-size: 13px; text-align: left; margin: 4px 0; opacity: .9; }
 .profile-line b { color: var(--gold-light); }
+.profile-beloelo-line { display: flex; align-items: baseline; gap: 8px; margin: 4px 0; }
+.profile-beloelo-line b { font-size: 24px; font-weight: 800; color: var(--gold-light); }
+.profile-beloelo-line span { font-size: 12px; opacity: .75; }
 .profile-history { max-height: none; overflow: visible; margin-top: 6px; }
 #donne-recap, #donne-recap .overlay-box { pointer-events: auto; }
 #donne-recap .overlay-box { max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch; scrollbar-gutter: stable; }
@@ -1452,6 +1491,7 @@ input:focus, select:focus { outline: 3px solid rgba(52, 116, 90, .15); border-co
   font-size: 20px;
 }
 .home-panel-copy { margin: 0; color: #6b7971; font-size: 13px; line-height: 1.6; }
+.home-beloelo { margin: 10px 0 0; color: #28664d; font-size: 13px; font-weight: 700; line-height: 1.5; }
 .home-account-stats { margin-top: 16px; }
 .dashboard-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 .dashboard-kpis > div { padding: 11px 6px; border-radius: 10px; background: #f4f7f5; text-align: center; }
@@ -1533,6 +1573,7 @@ input:focus, select:focus { outline: 3px solid rgba(52, 116, 90, .15); border-co
 .bot-info-box { border-color: #dce5df; background: #fff; color: #25372d; box-shadow: 0 18px 50px rgba(20,40,28,.2); }
 .bot-info-box h2, .bot-info-author { color: #28664d; }
 .bot-info-engine { color: #718078; opacity: 1; }
+.bot-info-beloelo { color: #28664d; }
 .bot-avatar { border-color: #dce5df; background: #edf4ef; }
 
 .overlay { background: rgba(27, 44, 34, .58); }
@@ -1543,7 +1584,7 @@ input:focus, select:focus { outline: 3px solid rgba(52, 116, 90, .15); border-co
 .auth-box label, .history-box label { color: #4d5e53; opacity: 1; }
 .auth-message.error { background: #fff0ef; color: #a13d3d; }
 .auth-message.info { background: #eaf5ee; color: #28664d; }
-.profile-kpi b, .profile-table tfoot td, .profile-line b { color: #28664d; }
+.profile-kpi b, .profile-table tfoot td, .profile-line b, .profile-beloelo-line b { color: #28664d; }
 .history-item { border-color: #e4eae6; background: #f7f9f7; }
 .history-item .hist-when { color: #79867e; opacity: 1; }
 .history-item .hist-meta.history-win { color: #28714f; }
@@ -1575,6 +1616,7 @@ input:focus, select:focus { outline: 3px solid rgba(52, 116, 90, .15); border-co
   .auth-user-row { gap: 4px; }
   .auth-user-name { display: none; }
   .auth-user-row .auth-chip { padding: 8px; }
+  .auth-user-row .auth-avatar { width: 28px; height: 28px; font-size: 14px; padding: 0; }
   .home-intro { margin: 4px 0 17px; }
   .home-intro h1 { font-size: 34px; }
   .home-intro > p:last-child { font-size: 14px; }
@@ -1664,6 +1706,7 @@ input:focus, select:focus { outline-color: rgba(240,198,116,.2); border-color: v
 .auth-user-name { color: var(--cream); }
 .auth-user-name::before { color: var(--team-a); }
 .auth-chip { border-color: rgba(247,241,227,.17); background: rgba(255,255,255,.06); color: var(--cream); }
+.auth-avatar { border-color: rgba(247,241,227,.17); background: rgba(255,255,255,.06); color: var(--cream); }
 .auth-chip:hover { background: rgba(255,255,255,.12); }
 .auth-chip-primary { border-color: var(--gold); background: var(--gold); color: var(--ink); }
 .auth-chip-primary:hover { background: var(--gold-light); }
@@ -1687,6 +1730,7 @@ input:focus, select:focus { outline-color: rgba(240,198,116,.2); border-color: v
 .home-stat-difference { color: rgba(247,241,227,.65); }
 .home-stat-difference.positive { color: var(--team-a); }
 .home-stat-difference.negative { color: #f08b8b; }
+.home-beloelo { color: var(--gold-light); }
 .home-trust { color: rgba(247,241,227,.58); }
 .home-trust > span { background: rgba(127,216,166,.15); color: var(--team-a); }
 .home-trust strong { color: var(--cream); }
@@ -1720,6 +1764,7 @@ input:focus, select:focus { outline-color: rgba(240,198,116,.2); border-color: v
 .bot-info-box { border-color: var(--gold); background: var(--wood); color: var(--cream); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
 .bot-info-box h2, .bot-info-author { color: var(--gold-light); }
 .bot-info-engine { color: rgba(247,241,227,.58); }
+.bot-info-beloelo { color: var(--gold-light); }
 .bot-avatar { border-color: rgba(247,241,227,.25); background: var(--wood-light); }
 .overlay { background: rgba(6,13,23,.94); }
 .overlay-box { border-color: var(--gold); background: var(--wood); color: var(--cream); box-shadow: 0 18px 55px rgba(0,0,0,.42); }
@@ -1730,7 +1775,7 @@ input:focus, select:focus { outline-color: rgba(240,198,116,.2); border-color: v
 .auth-message.error { background: rgba(240,139,139,.16); color: #f3b9b9; }
 .auth-message.info { background: rgba(127,216,166,.14); color: #a9e6c6; }
 .profile-kpi { border-color: rgba(255,255,255,.09); background: rgba(0,0,0,.22); }
-.profile-kpi b, .profile-table tfoot td, .profile-line b, .profile-section h3 { color: var(--gold-light); }
+.profile-kpi b, .profile-table tfoot td, .profile-line b, .profile-beloelo-line b, .profile-section h3 { color: var(--gold-light); }
 .profile-kpi span, .profile-line { color: rgba(247,241,227,.72); }
 .profile-table th, .profile-table td { background: rgba(0,0,0,.16); }
 .profile-table th { color: rgba(247,241,227,.62); }

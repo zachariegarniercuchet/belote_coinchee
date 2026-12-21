@@ -44,6 +44,32 @@
     }
   }
 
+  // UUID du compte Supabase connecté (null pour un invité ou si auth.js n'est
+  // pas configuré). Transmis au serveur pour associer le siège au classement
+  // BeloElo sans jamais exposer l'email.
+  function currentUserId() {
+    const auth = window.BeloteAuth;
+    if (!auth) return null;
+    const fromSession = auth.session && auth.session.user && auth.session.user.id;
+    if (fromSession) return fromSession;
+    if (typeof auth.currentUserId === "function") return auth.currentUserId() || null;
+    return null;
+  }
+
+  // Connexion ou déconnexion pendant une partie : met à jour le siège tenu
+  // par ce joueur auprès du serveur, sans quitter l'écran de jeu.
+  function syncAccountToServer() {
+    if (!roomCode || !myName) return;
+    if (mySeatChosen === null || mySeatChosen === "spectator") return;
+    socket.emit("take_seat", {
+      code: roomCode,
+      seat: mySeatChosen,
+      token: clientToken(),
+      user_id: currentUserId(),
+    });
+  }
+  window.addEventListener("belote-auth-changed", syncAccountToServer);
+
   function rememberRoom() {
     try {
       if (roomCode && myName) {
@@ -162,7 +188,11 @@
     if (!name) { showToast("Entre ton prénom."); return; }
     myName = name;
     const picked = document.querySelector('input[name="room-visibility"]:checked');
-    socket.emit("create_room", { name, visibility: picked ? picked.value : "public" });
+    socket.emit("create_room", {
+      name,
+      visibility: picked ? picked.value : "public",
+      user_id: currentUserId(),
+    });
   });
 
   // ------------------------------------------------------------------
@@ -189,7 +219,7 @@
     if (!name) { showToast("Entre ton prénom."); return; }
     myName = name;
     roomCode = code;
-    socket.emit("join_lobby", { code, name, token: clientToken() });
+    socket.emit("join_lobby", { code, name, token: clientToken(), user_id: currentUserId() });
   }
 
   function renderPublicRooms(rooms) {
@@ -240,7 +270,7 @@
     if (code.length < 4) { showToast("Entre le code du salon (4 caractères)."); return; }
     myName = name;
     roomCode = code;
-    socket.emit("join_lobby", { code, name, token: clientToken() });
+    socket.emit("join_lobby", { code, name, token: clientToken(), user_id: currentUserId() });
   });
 
   // ------------------------------------------------------------------
@@ -265,6 +295,37 @@
 
   function botStars(bot) {
     return bot ? "★".repeat(bot.level) + "☆".repeat(5 - bot.level) : "";
+  }
+
+  // Note BeloElo d'un bot : valeur persistée en base si auth.js l'a chargée,
+  // sinon la valeur par défaut fournie par le serveur (simulation 20 000
+  // parties), pour que l'affichage reste complet même sans Supabase.
+  function botRatingOf(bot) {
+    if (!bot) return null;
+    const auth = window.BeloteAuth;
+    const live = auth && typeof auth.getBotRating === "function" ? auth.getBotRating(bot.id) : null;
+    if (live && Number.isFinite(Number(live.rating))) {
+      return { rating: Number(live.rating), games: Math.max(0, Number(live.games) || 0) };
+    }
+    if (bot.beloelo_rating !== undefined && bot.beloelo_rating !== null) {
+      const rating = Number(bot.beloelo_rating);
+      if (Number.isFinite(rating)) {
+        return { rating: rating, games: Math.max(0, Number(bot.beloelo_games) || 0) };
+      }
+    }
+    return null;
+  }
+
+  function formatBotRating(entry) {
+    if (!entry) return "";
+    return Number(entry.rating).toFixed(1);
+  }
+
+  function botRatingLine(entry) {
+    if (!entry) return "";
+    const games = Math.max(0, Math.round(Number(entry.games) || 0));
+    return "BeloElo : " + formatBotRating(entry) + " · " +
+      games.toLocaleString("fr-FR") + (games > 1 ? " parties" : " partie");
   }
 
   function botAvatarUrl(file) {
@@ -293,9 +354,12 @@
     return name + " " + botStars(bot);
   }
 
+  let lastBotInfo = null;
+
   function showBotInfo(botId, seat) {
     const bot = findBot(botId);
     if (!bot) return;
+    lastBotInfo = { botId: botId, seat: seat };
     const name = (bot.names && bot.names[seat]) || bot.label;
     const avatar = document.getElementById("bot-info-avatar");
     const portrait = bot.avatars && bot.avatars[seat];
@@ -307,14 +371,23 @@
     document.getElementById("bot-info-name").textContent = name;
     document.getElementById("bot-info-engine").textContent = "Version : " + bot.label +
       " · Niveau indicatif : " + botStars(bot);
+    const ratingLine = document.getElementById("bot-info-beloelo");
+    if (ratingLine) ratingLine.textContent = botRatingLine(botRatingOf(bot));
     document.getElementById("bot-info-author").textContent = "Auteur : " + bot.author;
     document.getElementById("bot-info-desc").textContent = bot.description;
     document.getElementById("bot-info-overlay").classList.remove("hidden");
   }
 
   function hideBotInfo() {
+    lastBotInfo = null;
     document.getElementById("bot-info-overlay").classList.add("hidden");
   }
+
+  function refreshBeloEloDisplay() {
+    if (lastLobbyState) renderSeats(lastLobbyState);
+    if (lastBotInfo) showBotInfo(lastBotInfo.botId, lastBotInfo.seat);
+  }
+  window.addEventListener("belote-beloelo-updated", refreshBeloEloDisplay);
 
   // Visibilité du salon et spectateurs présents (salon public uniquement).
   function renderLobbyBadges(state) {
@@ -462,7 +535,9 @@
           }
           const opt = document.createElement("option");
           opt.value = b.id;
-          opt.textContent = b.label + " " + botStars(b);
+          const rating = botRatingOf(b);
+          opt.textContent = b.label + " " + botStars(b) +
+            (rating ? " · BeloElo " + formatBotRating(rating) : "");
           if (b.id === choices[String(key)]) opt.selected = true;
           families.get(family).appendChild(opt);
         });
@@ -484,8 +559,10 @@
         summary.className = "bot-summary";
         summary.id = "bot-summary-" + key;
         const selectedBot = findBot(choices[String(key)]);
+        const selectedRating = selectedBot ? botRatingOf(selectedBot) : null;
         summary.textContent = selectedBot
-          ? "Par " + selectedBot.author + " — " + selectedBot.description : "";
+          ? (selectedRating ? "BeloElo : " + formatBotRating(selectedRating) + " · " : "") +
+            "Par " + selectedBot.author + " — " + selectedBot.description : "";
         picker.appendChild(summary);
         controls.appendChild(picker);
       }
@@ -496,7 +573,12 @@
         btn.textContent = "S'asseoir";
         btn.onclick = () => {
           seatLost = false;
-          socket.emit("take_seat", { code: roomCode, seat: key, token: clientToken() });
+          socket.emit("take_seat", {
+            code: roomCode,
+            seat: key,
+            token: clientToken(),
+            user_id: currentUserId(),
+          });
         };
         controls.appendChild(btn);
       } else if (isMine) {
@@ -694,10 +776,20 @@
 
   socket.on("connect", () => {
     if (roomCode && myName) {
-      socket.emit("join_lobby", { code: roomCode, name: myName, token: clientToken() });
+      socket.emit("join_lobby", {
+        code: roomCode,
+        name: myName,
+        token: clientToken(),
+        user_id: currentUserId(),
+      });
       // Un spectateur n'a pas de siège : ne jamais lui envoyer take_seat.
       if (mySeatChosen !== null && mySeatChosen !== "spectator") {
-        socket.emit("take_seat", { code: roomCode, seat: mySeatChosen, token: clientToken() });
+        socket.emit("take_seat", {
+          code: roomCode,
+          seat: mySeatChosen,
+          token: clientToken(),
+          user_id: currentUserId(),
+        });
       }
       socket.emit("request_state", { code: roomCode });
       // Si le salon a disparu (fermé pendant l'absence), on retombe sur
@@ -1005,7 +1097,11 @@
           btn.title = "Tu prendras la place de ce bot à la donne suivante.";
           btn.onclick = event => {
             event.stopPropagation();
-            socket.emit("request_takeover", { code: roomCode, seat });
+            socket.emit("request_takeover", {
+              code: roomCode,
+              seat,
+              user_id: currentUserId(),
+            });
           };
           marker.appendChild(btn);
         } else if (takeKey === "pending") {

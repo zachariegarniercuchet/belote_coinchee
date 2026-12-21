@@ -19,7 +19,8 @@ appareil.
   l'historique complet est consultable sur son écran dédié.
 
 Fichiers concernés : `auth.js` (identique dans les deux frontends),
-`index.html`, `style.css`, `server.py`, `game_session.py`, `supabase/setup.sql`.
+`index.html`, `style.css`, `app.js`, `server.py`, `rooms.py`, `game_session.py`,
+`belote/beloelo.py`, `belote/bots/registry.py`, `supabase/setup.sql`.
 
 ---
 
@@ -84,6 +85,11 @@ La migration `20261216130000_private_emails.sql` a ensuite retiré la connexion
 par nom d'utilisateur : on se connecte **par email + mot de passe ou avec
 Google**, et personne ne peut retrouver l'email d'un compte.
 
+La migration `20261221120000_beloelo_ratings.sql` (`beloelo_ratings`, appliquée
+au projet le 21 décembre 2026) ajoute le classement BeloElo décrit ci-dessous.
+`supabase/setup.sql` contient aussi ces tables, politiques RLS et fonctions
+(idempotent).
+
 ## 3. Brancher le backend Render
 
 Dans Render → le service → **Environment**, ajouter :
@@ -135,6 +141,7 @@ Vérifications automatisées :
 
 ```powershell
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p test_supabase_config.py
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -p test_beloelo.py
 node --check auth.js
 ```
 
@@ -198,6 +205,86 @@ contrats ni de coinches. Celles enregistrées avant l'ajout de
 `bidding_history` dans `completed_deals` restent consultables (mains et plis)
 mais signalent que l'historique des enchères n'a pas été enregistré.
 
+## Classement BeloElo
+
+Le classement BeloElo (référence : `formalisme_coinche/docs/beloelo/beloelo.tex`)
+est persisté dans Supabase pour les **bots** et les **comptes humains connectés**.
+Les invités restent non classés : ils jouent avec une note transitoire de 1500,
+sans ligne en base ni bonus de paire enregistré, tandis que les joueurs
+persistants de la même partie sont bien mis à jour.
+
+### Formules et paramètres
+
+- Note d'équipe : `R_team = moyenne(R_i, R_j) + max(0, b_ij)` où `b_ij` est le
+  bonus de synergie de la paire (clé triée `player_a <= player_b`).
+- Résultat attendu : `E = 1 / (1 + 10^(-(R_A - R_B) / 400))`.
+- Marge : `m = |score_A - score_B| / (score_A + score_B)` (0 si 0–0).
+- Mise à jour : `R_i += K_i * m * (W - E)` (`W = 1`, `0.5` ou `0` selon le
+  score) ; le bonus de paire reçoit la moyenne des gains des deux joueurs de
+  l'équipe.
+- Planning `K` (« slides ») : `200` pour les parties 1–29, `100` pour 30–99,
+  `50` à partir de 100 (bornes testées sur le nombre de parties **déjà**
+  jouées).
+
+### Base de données
+
+- `beloelo_players` : une ligne par joueur classé, `player_key` = `bot:<id>` ou
+  `user:<uuid>`, avec `kind`, `bot_id`/`user_id`, `rating`, `games`,
+  `updated_at`. Les comptes humains démarrent à 1500 (0 partie).
+- `beloelo_pairs` : bonus et nombre de parties par paire de joueurs persistants.
+- `beloelo_games` : journal des `game_id` déjà appliqués (anti-doublon).
+- Les bots sont initialisés avec les notes de la simulation de 20 000 parties
+  par bot (`formalisme_coinche/experiments/results/beloelo/final_ranking.csv`) :
+  `spark` 968,14 ; `spark_v1` 1066,51 ; `spark_v2` 1128,93 ; `spark_v3` 1173,91 ;
+  `brooklyn_v1` 1121,97 ; `brooklyn_v2` 1053,91 ; `brooklyn_v3` 1269,53 ;
+  `brooklyn_v4` 1164,53 ; `brooklyn_v5` 1142,53 ; `neuro_v1` 1392,54 ;
+  `neuro_v2` 1475,45 ; `neuro_v3` 2120,20 ; archivés `heuristic` 941,57 et
+  `random` -575,05. La même table `BELOELO_DEFAULTS` de
+  `belote/bots/registry.py` sert de repli d'affichage hors Supabase.
+
+La fonction RPC `beloelo_apply_game(p_game_id, p_participants, p_score_a, p_score_b)`
+(`security definer`) applique une partie en une transaction :
+
+- `p_participants` contient 4 objets dans l'ordre des sièges (`kind` :
+  `"bot"`, `"human"` ou `"guest"` ; `bot_id` ou `user_id` selon le cas) ;
+  les sièges 0 et 2 forment l'équipe A, 1 et 3 l'équipe B ;
+- si la partie contient au moins un compte humain, l'appelant `auth.uid()` doit
+  être l'un de ces comptes (sinon erreur `42501`) ; un appel anonyme est accepté
+  uniquement quand aucun compte humain ne participe (partie bots/invités) ;
+- un même bot présent sur plusieurs sièges (y compris dans les deux équipes)
+  voit ses changements agrégés, ne compte qu'une partie jouée et voit ses
+  paires enregistrées par clé `(min, max)` sans erreur ;
+- un `game_id` déjà appliqué renvoie `applied: false` et des cartes vides ;
+- retourne `applied`, `ratings`, `changes`, `games` (clés `bot:<id>` et
+  `user:<uuid>`, les invités étant omis).
+
+Sécurité RLS : les bots sont lisibles par `anon` et `authenticated` ; un compte
+authentifié peut en plus lire uniquement sa propre ligne humaine. Les écritures
+directes sur les trois tables sont révoquées : seules les fonctions
+`security definer` autorisées (`beloelo_apply_game` pour `anon, authenticated`)
+modifient les notes. Les tables `beloelo_pairs` et `beloelo_games` ne sont pas
+lisibles par les clients.
+
+### Application (frontend et serveur)
+
+- À la connexion ou prise de siège, `app.js` transmet l'UUID du compte
+  (`user_id`) au serveur ; il est conservé sur `Seat`/`sid_info` et exposé dans
+  l'état de jeu (`seat_accounts`) pour les parties en cours, sans exposer
+  l'email. Une connexion/déconnexion en cours de partie met à jour le siège via
+  `take_seat` (`belote-auth-changed`).
+- À la fin de la partie, `auth.js` appelle `beloelo_apply_game` avec le
+  `game_id`, les 4 participants (bots via `bot_profiles`, humains via
+  `seat_accounts`, sinon invité) et les scores cumulés A/B. L'appel est lancé
+  sans bloquer l'enregistrement de l'historique ; une erreur RPC est seulement
+  journalisée dans la console.
+- Les notes des bots sont affichées dans le sélecteur de bot, le résumé du bot,
+  la fiche d'information et les notes par défaut du serveur ; la note humaine
+  apparaît sur le tableau de bord d'accueil et dans le profil. Après le RPC,
+  le cache local est mis à jour et l'événement `belote-beloelo-updated`
+  rafraîchit l'affichage.
+- Tests ciblés : `tests/test_beloelo.py` (formules, valeurs par défaut, API
+  bots, propagation `user_id`/`seat_accounts`, reprises de siège).
+
 ## Sécurité
 
 - **Aucun mot de passe** n'est stocké par l'application : le hachage est fait
@@ -208,6 +295,12 @@ mais signalent que l'historique des enchères n'a pas été enregistré.
 - Le serveur de jeu (`server.py`) n'a **aucune** clé Supabase et n'accède
   jamais à la base : il se contente de diffuser une clé publique. L'inscription
   est ouverte à tous (pas de liste d'invitation).
+- Pour BeloElo, le serveur relaie l'UUID de compte fourni par le client sans
+  pouvoir vérifier le JWT (pas de clé serveur) ; la fonction SQL vérifie
+  seulement que l'appelant `auth.uid()` fait partie des comptes humains
+  participants. Un client malveillant pourrait donc usurper l'UUID d'un autre
+  joueur pour l'inscrire à une partie : à durcir côté serveur si le classement
+  devient compétitif.
 - Le jeu reste jouable si Supabase est injoignable : `auth.js` retombe en mode
   invité et trace simplement l'erreur dans la console.
 

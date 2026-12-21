@@ -14,6 +14,7 @@ des bots ; les bots ne se connaissent qu'entre eux via ce package.
 from .classic import HeuristicBot, RandomBot
 from .registry import (
     ARCHIVED_BOTS,
+    BELOELO_DEFAULTS,
     BOT_REGISTRY,
     DEFAULT_BOT_ID,
     create_bot,
@@ -30,6 +31,6 @@ from .spark_v3 import SparkBotV3
 __all__ = [
     "RandomBot", "HeuristicBot",
     "SparkBot", "SparkBotV1", "SparkBotV2", "SparkBotV3",
-    "ARCHIVED_BOTS", "BOT_REGISTRY", "DEFAULT_BOT_ID", "create_bot", "get_bot_info",
-    "get_bot_name", "is_valid_bot", "list_bots",
+    "ARCHIVED_BOTS", "BELOELO_DEFAULTS", "BOT_REGISTRY", "DEFAULT_BOT_ID", "create_bot",
+    "get_bot_info", "get_bot_name", "is_valid_bot", "list_bots",
 ]

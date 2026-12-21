@@ -18,6 +18,7 @@ from __future__ import annotations
 import io
 import ipaddress
 import os
+import re
 import socket
 import sys
 import threading
@@ -233,6 +234,24 @@ def _client_token(data) -> str | None:
     return token or None
 
 
+_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+)
+
+
+def _client_user_id(data) -> str | None:
+    """UUID Supabase du compte connecté, s'il est fourni et bien formé."""
+    raw = (data or {}).get("user_id")
+    if not isinstance(raw, str):
+        return None
+    value = raw.strip().lower()
+    return value if _UUID_RE.match(value) else None
+
+
+def _has_user_id(data) -> bool:
+    return isinstance(data, dict) and "user_id" in data
+
+
 def _room_has_human(code: str) -> bool:
     """Vrai si au moins une connection humaine pointe encore vers ce salon.
 
@@ -304,7 +323,8 @@ def on_create_room(data):
     room = rooms.create_room(visibility=visibility, created_by=name)
     sio_join_room(room.code)
     with sid_lock:
-        sid_info[request.sid] = {"code": room.code, "name": name}
+        sid_info[request.sid] = {"code": room.code, "name": name,
+                                 "user_id": _client_user_id(data)}
     socketio.emit("room_created", {"code": room.code, "name": name,
                                    "visibility": room.visibility}, to=request.sid)
     _emit_lobby_update(room)
@@ -329,16 +349,26 @@ def on_join_lobby(data):
         return
 
     sio_join_room(room.code)
+    user_id = _client_user_id(data)
     with sid_lock:
-        sid_info[request.sid] = {"code": room.code, "name": name}
+        sid_info[request.sid] = {"code": room.code, "name": name,
+                                 "user_id": user_id}
     room.touch()
 
     # Reconnexion : le jeton d'onglet reprend le siège même si l'ancienne
     # connexion n'est pas encore expirée ; sans jeton, le prénom ne suffit
     # que si le siège est libre.
     token = _client_token(data)
-    if room.seat_of_sid(request.sid) is None:
-        room.reclaim_seat(request.sid, name, token)
+    seat_key = room.seat_of_sid(request.sid)
+    if seat_key is None:
+        room.reclaim_seat(request.sid, name, token, user_id=user_id)
+    else:
+        # Même connexion déjà assise : garde l'identité de compte à jour
+        # (connexion ou déconnexion pendant la session).
+        with room.lock:
+            slot = room.seats.get(seat_key)
+            if slot is not None and slot.sid == request.sid:
+                slot.user_id = user_id
 
     # Sans siège, on est spectateur : on suit le salon et la partie sans main.
     with room.lock:
@@ -365,10 +395,17 @@ def on_take_seat(data):
         return
     with sid_lock:
         info = sid_info.get(request.sid)
+        if _has_user_id(data):
+            user_id = _client_user_id(data)
+            if info is not None:
+                info["user_id"] = user_id
+        else:
+            user_id = info.get("user_id") if info else None
     name = info["name"] if info else "Joueur"
     seat_key = _seat_key((data or {}).get("seat"))
 
-    ok = room.take_seat(seat_key, request.sid, name, token=_client_token(data))
+    ok = room.take_seat(seat_key, request.sid, name, token=_client_token(data),
+                        user_id=user_id)
     if not ok:
         message = ("Les sièges sont verrouillés pendant la partie."
                    if room.game_session and not room.game_session.finished
@@ -418,6 +455,12 @@ def on_request_takeover(data):
         return
     with sid_lock:
         info = sid_info.get(request.sid)
+        if _has_user_id(data):
+            user_id = _client_user_id(data)
+            if info is not None:
+                info["user_id"] = user_id
+        else:
+            user_id = info.get("user_id") if info else None
     name = info["name"] if info else "Joueur"
     try:
         seat = int((data or {}).get("seat"))
@@ -432,7 +475,7 @@ def on_request_takeover(data):
             to=request.sid,
         )
         return
-    if not room.request_takeover(seat, request.sid, name):
+    if not room.request_takeover(seat, request.sid, name, user_id=user_id):
         socketio.emit("error_message", {"message": "Ce siège est déjà pris."}, to=request.sid)
         return
     room.touch()

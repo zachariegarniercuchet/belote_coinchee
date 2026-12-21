@@ -49,16 +49,19 @@ CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
 class Seat:
-    __slots__ = ("sid", "name", "token")
+    __slots__ = ("sid", "name", "token", "user_id")
 
     def __init__(self, sid: str | None = None, name: str | None = None,
-                 token: str | None = None):
+                 token: str | None = None, user_id: str | None = None):
         self.sid = sid
         self.name = name
         # Jeton d'onglet du joueur qui occupe la place. Il survit à une
         # suspension (iOS met Safari en veille sans fermer la WebSocket) et à
         # un rechargement : voir Room.reclaim_seat.
         self.token = token
+        # UUID du compte Supabase connecté à ce siège, ou None pour un invité.
+        # Transmis par le client à la prise de siège et au moment de jouer.
+        self.user_id = user_id
 
     @property
     def occupied(self) -> bool:
@@ -93,7 +96,10 @@ class Room:
         self.spectators: dict[str, str] = {}
         # Reprises de siège en attente : siège -> (sid, prénom). Posées par un
         # spectateur entre deux donnes, appliquées au début de la donne suivante.
+        # L'UUID de compte éventuel est gardé à part pour ne pas casser le
+        # format historique des tuples.
         self.pending_takeovers: dict[int, tuple[str, str]] = {}
+        self.pending_takeover_users: dict[int, str | None] = {}
         # Bot choisi par siège (siège vide au démarrage -> rempli par ce bot).
         # Modifiable depuis le lobby par n'importe quel membre du salon.
         self.bot_choices: dict[int, str] = {p: DEFAULT_BOT_ID for p in PLAYER_SEATS}
@@ -184,9 +190,8 @@ class Room:
             sid, name = slot.sid, slot.name
             slot.sid = None
             slot.name = None
-            # Le siège est abandonné : son jeton ne doit plus permettre de le
-            # reprendre (le joueur a été viré par son temps total épuisé).
             slot.token = None
+            slot.user_id = None
             if is_valid_bot(bot_id):
                 self.bot_choices[seat] = bot_id
             if sid is not None:
@@ -210,6 +215,7 @@ class Room:
             # Une demande de reprise ne doit pas survivre à son demandeur.
             for seat in [s for s, (s_sid, _n) in self.pending_takeovers.items() if s_sid == sid]:
                 del self.pending_takeovers[seat]
+                self.pending_takeover_users.pop(seat, None)
 
     def spectator_count(self) -> int:
         with self.lock:
@@ -224,7 +230,7 @@ class Room:
         with self.lock:
             return {seat: name for seat, (_sid, name) in self.pending_takeovers.items()}
 
-    def request_takeover(self, seat, sid: str, name: str) -> bool:
+    def request_takeover(self, seat, sid: str, name: str, user_id: str | None = None) -> bool:
         """Réserve un siège de bot pour un spectateur, à prendre à la donne suivante.
 
         Le siège reste occupé par son bot jusqu'au début de la donne suivante :
@@ -241,23 +247,27 @@ class Room:
             if holder is not None and holder[0] != sid:
                 return False  # un autre spectateur l'a déjà réservé
             self.pending_takeovers[seat] = (sid, name)
+            self.pending_takeover_users[seat] = user_id
             return True
 
-    def apply_takeovers(self) -> list[tuple[int, str, str]]:
+    def apply_takeovers(self) -> list[tuple[int, str, str, str | None]]:
         """Passe les reprises en attente au statut de siège occupé.
 
-        Retourne [(siège, sid, prénom)] pour que la session puisse remplacer le
-        bot par un joueur web. Le verrou couvre toute la permutation.
+        Retourne [(siège, sid, prénom, user_id)] pour que la session puisse
+        remplacer le bot par un joueur web. Le verrou couvre toute la permutation.
         """
         with self.lock:
             taken = list(self.pending_takeovers.items())
+            users = dict(self.pending_takeover_users)
             self.pending_takeovers = {}
+            self.pending_takeover_users = {}
             for seat, (sid, name) in taken:
                 slot = self.seats[seat]
                 slot.sid = sid
                 slot.name = name
+                slot.user_id = users.get(seat)
                 self.spectators.pop(sid, None)
-            return [(seat, sid, name) for seat, (sid, name) in taken]
+            return [(seat, sid, name, users.get(seat)) for seat, (sid, name) in taken]
 
     def lobby_state(self, viewer_sid: str | None = None) -> dict:
         with self.lock:
@@ -284,7 +294,8 @@ class Room:
                 "game_over": self.game_session is not None and self.game_session.finished,
             }
 
-    def take_seat(self, seat_key, sid: str, name: str, token: str | None = None) -> bool:
+    def take_seat(self, seat_key, sid: str, name: str, token: str | None = None,
+                  user_id: str | None = None) -> bool:
         with self.lock:
             seat = self.seats.get(seat_key)
             if seat is None:
@@ -309,13 +320,16 @@ class Room:
                     s.sid = None
                     s.name = None
                     s.token = None
+                    s.user_id = None
             seat.sid = sid
             seat.name = name
+            seat.user_id = user_id
             if token:
                 seat.token = token
             return True
 
-    def reclaim_seat(self, sid: str, name: str, token: str | None = None) -> bool:
+    def reclaim_seat(self, sid: str, name: str, token: str | None = None,
+                     user_id: str | None = None) -> bool:
         """Reprend le siège d'un joueur qui revient dans le salon.
 
         Priorité au jeton d'onglet : il désigne la même session même quand
@@ -332,10 +346,12 @@ class Room:
                     if seat.token and seat.token == token:
                         seat.sid = sid
                         seat.name = name
+                        seat.user_id = user_id
                         return True
             for seat in self.seats.values():
                 if seat.name == name and seat.sid is None:
                     seat.sid = sid
+                    seat.user_id = user_id
                     return True
             return False
 
@@ -352,8 +368,8 @@ class Room:
             if seat is not None:
                 seat.sid = None
                 seat.name = None
-                # Départ volontaire : le jeton ne doit plus reprendre ce siège.
                 seat.token = None
+                seat.user_id = None
 
     def seat_of_sid(self, sid: str):
         with self.lock:
