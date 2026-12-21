@@ -49,20 +49,34 @@
   puis comparer avant/après à cartes et contrat identiques pour isoler le
   jeu de carte, et en parties complètes pour les enchères. Garder la suite
   de tests petite ; ne pas ajouter un test atomique pour chaque branche.
-- La revue globale reste à faire. Le correctif ciblé de v5 décrit plus bas
-  traite la charge en dernière position et les reprises du partenaire ; il
-  ne constitue pas une refonte des entames, purges ou enchères SA. Le TA
+- La revue globale reste à faire. Les correctifs ciblés de v5 décrits plus
+  bas traitent la charge, les reprises du partenaire et l'affranchissement
+  certain d'une couleur lorsqu'une seule carte extérieure subsiste. Ils ne
+  constituent pas une refonte des entames, purges ou enchères SA. Le TA
   garde sa politique existante.
 
-## TODO — test-suite audit (deferred)
+## Tests — revue du 19 décembre 2026
 
-- Review whether each existing test protects a useful behavior and identify
-  overlapping assertions, implementation-coupled tests, and maintenance cost.
-- Assess coverage of nominal flows (a complete game, return to lobby and
-  restart, bots, bidding, card play, scoring and claims), rather than test count.
-- Propose consolidation into a few representative scenarios and retain focused
-  cases only where their risk warrants it. Do this audit later; do not expand
-  or reorganize the suite preemptively.
+- Les tests protègent les règles, les scores, la légalité des coups, les faits
+  publics, les accès aux mains et les parcours console/web. Ne pas figer la
+  carte choisie par une heuristique, ses valeurs internes ou ses seuils
+  d'ouverture dans des catalogues de mains. Une amélioration tactique doit
+  pouvoir changer les coups sans faire échouer ces vérifications.
+- Brooklyn conserve deux parcours de soutien contre le double comptage,
+  les faits publics de belote et les parties complètes console/web. SA/TA
+  conserve les règles et les donnes complètes de chaque bot. Les anciennes
+  matrices de décisions tactiques et de calibration ont été retirées.
+- La dernière carte automatique et le choix manuel avec plusieurs cartes
+  sont couverts par des cas représentatifs ; les règles de fourniture,
+  coupe et montée restent vérifiées dans `test_card_play_rules.py`, sans
+  les répéter dans `test_rules.py`.
+- Les vérifications de tablage, confidentialité, reconnexion, export et
+  contrôle du temps sont conservées : elles protègent des comportements
+  fonctionnels, indépendants du choix tactique des bots. Les deux scripts
+  autonomes de règles restent à lancer séparément des fichiers `unittest`.
+- Une reproduction ponctuelle aide au diagnostic ; elle ne doit pas devenir
+  automatiquement un nouveau test permanent. Évaluer le jeu de carte par
+  analyse des décisions et comparaison de donnes identiques au benchmark.
 
 ## TODO — Brooklyn defensive cutting variant (deferred)
 
@@ -107,12 +121,14 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `logo/` | Emblème source du 10 de trèfle (originaux) et icônes dérivées : favicons 16/32 px et icône Apple 180 px, recolorées aux couleurs du site. |
 | `frontend-github-pages/` | Copie statique de l'interface pour un backend distant. |
 | `supabase/setup.sql`, `SUPABASE.md` | Table `game_history` avec RLS et guide de mise en route des comptes (Render, GitHub Pages, Google plus tard). |
-| `tests/test_rules.py` | Script autonome de vérification des règles et scores. |
+| `tests/test_rules.py` | Script autonome : belote, arrondis et scores. |
+| `tests/test_card_play_rules.py` | Script autonome : fourniture, coupe, montée et gagnant d'un pli. |
 | `tests/test_autoplay.py` | Dernière carte automatique, singletons manuels et redistribution après quatre passes sur le web. |
 | `tests/test_claim.py` | Tablage, exploration des ordres légaux, équivalence des scores console/web et confidentialité des mains. |
 | `tests/test_game_export.py` | Parcours Socket.IO d'export JSON : donnes annulées, couleur/SA/TA, surcoinche, tablage, rejeu légal, scores et reconnexion. |
 | `tests/test_hand_order.py` | Tri par force, alternance rouge/noir et passage à l'ordre d'atout après les enchères. |
-| `tests/test_brooklyn.py` | Stratégie de David, enchères de partenariat v2 et parties légales identiques console/web. |
+| `tests/test_brooklyn.py` | Soutien compté une seule fois, faits publics de belote et parties complètes légales identiques console/web ; aucun choix tactique de carte figé. |
+| `tests/test_contract_modes.py` | Règles SA/TA, scores et annonces publiques lors de donnes complètes console/web pour chaque bot. |
 | `benchmarks/bots.py`, `benchmarks/README.md` | Comparaison reproductible des bots via le moteur web, calibration des contrats et diagnostic des entames à l'atout, sans toucher au serveur actif. |
 | `benchmarks/cardplay.py` | Donnes en dupliqué : mêmes cartes, historique d'enchères, contrat et entame ; comparaison du jeu v1/v3/v4, contrôles de défense et SA/TA. |
 | `tests/test_lobby.py` | Un parcours Socket.IO : changement de siège, bot restauré, conflit simultané, homonymes et reconnexion. |
@@ -361,6 +377,29 @@ Toute modification de ce jeu partagé exige de refaire le benchmark v1 aussi :
 les anciens résultats restent attachés à leur révision, pas à un nom de bot.
 Brooklyn v5 (`brooklyn_v5`) reprend les ouvertures et le socle de v4, avec
 les priorités de partenaire suivantes (le jeu de v4 reste inchangé) :
+- À une couleur, sur son contrat coinché ou surcoinché, ne pas entamer de
+  chasse volontaire à l'atout : jouer une couleur annexe si elle est disponible,
+  même avant le premier tour d'atout ou pour revenir à la couleur du partenaire.
+  Avec uniquement des atouts en main, il faut en jouer un. Fourniture, coupe
+  et montée forcées restent obligatoires ; v1/v2/v3/v4 et SA/TA sont inchangés.
+- En SA à l'entame, avec au moins deux cartes dans une couleur, sa meilleure
+  carte maîtresse et une seule carte de cette couleur encore extérieure à la
+  main, autoriser la purge même si la couleur est courte : la carte extérieure
+  doit tomber sous le maître, affranchissant toutes les cartes conservées.
+  Avec A–V et seulement le 10 encore dehors, encaisser A avant V. Utiliser
+  uniquement la main propre et les cartes sorties ; v1/v2/v3/v4 et TA restent
+  inchangés. Cette correction ne généralise pas l'encaissement de tous les as.
+- À l'ouverture ou au changement vers TA, la belote ne suffit plus à
+  qualifier une main pauvre : exiger au moins trois cartes immédiatement
+  maîtresses OU 30 points estimés au jeu, hors bonus de belote, en plus des
+  conditions historiques. Sans trois valets ni quatre cartes immédiatement
+  maîtresses, plafonner à 80 TA. J♠, D–7♥, R–D♣, J–A–8♦ passe ; remplacer
+  le 7♥ par le 9♥ ou l'as♦ par le 9♦ permet 80, pas 90/100. Garder les
+  séquences fortes comme exception au simple compte de valets. Ne relever
+  aucune ancienne estimation. Soutien TA, SA et jeu de carte inchangés.
+  J–9♠, A–R–D–7♥, 8♣, 7♦ passe également : ses deux cartes immédiatement
+  maîtresses sont dans une seule couleur et ne suffisent pas avec la belote
+  à qualifier ses 22 points estimés au jeu.
 - À l'entame en attaque, après un tour d'atout, garder le dernier atout si
   une couleur annexe est jouable et qu'au plus deux atouts restent possibles
   chez les adversaires, même si le partenaire a annoncé cette couleur en
@@ -375,6 +414,12 @@ les priorités de partenaire suivantes (le jeu de v4 reste inchangé) :
   passer. Exemple : sur le Roi adverse, 10–V–7 fournit le 7 avec l'as encore
   possible derrière. Un dix sûr, en dernière position ou forcé reste joué.
   Cette protection ne change ni l'attaque, ni la fourniture à l'atout, ni SA/TA.
+- En défense sur atout demandé, avant le dernier joueur, si aucun gagnant
+  légal n'est jugé sûr face aux adversaires restant à jouer, monter du plus
+  petit gagnant légal. Avec 9–8 sur le 7 et le valet encore possible derrière,
+  jouer le 8. Un gagnant sûr, la conservation d'un maître et la dernière
+  position gardent leur traitement ; les montées forcées restent obligatoires.
+  Ce correctif propre à v5 ne change ni les coupes, ni v1/v2/v3/v4, ni SA/TA.
 - Avant la dernière position, ne pas couper/surcouper volontairement le
   partenaire gagnant si une carte légale permet de le laisser gagner.
   Une incertitude sur sa carte ne justifie pas à elle seule de sacrifier

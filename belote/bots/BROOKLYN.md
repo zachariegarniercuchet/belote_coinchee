@@ -266,6 +266,51 @@ development sample does not establish a gain in full-game win rate.
 
 V5 builds on V4's openings, ordinary partnership bidding and card play,
 with the partner-specific overrides below.
+V5's TA opening qualification now excludes belote from playing material:
+keep the old opening requirements, then require at least three immediately
+master cards (contiguous prefixes from J), or 30 estimated playing points
+before belote. Without either three jacks or four immediate masters, cap
+the opening at 80. This also applies to independent changes to TA and the
+opener's own ceiling on rebids; ordinary partner support is unchanged. The
+old ceiling is never raised. SA, card play and V1/V2/V3/V4 keep their policies;
+the shared mode-opening hook delegates to the historical evaluator by default.
+Certain eight-master capots retain their existing path.
+
+Reported hand J spades / Q-7 hearts / K-Q clubs / J-A-8 diamonds estimates
+only 25.4 playing points plus 20 belote. It previously opened 90 TA and now
+passes. Replacing heart 7 with 9 changes 100 to 80; replacing diamond A with
+9 changes 90 to 80. A good two-jack J-9-A sequence may still qualify: jack
+count alone is not an opening rule. Three bare jacks retain their old 80;
+this correction does not automatically promote them to 90.
+The second reported hand J-9 spades / A-K-Q-7 hearts / 8 clubs / 7 diamonds
+also passes: only 22 estimated playing points plus 20 belote previously
+produced 90 TA. The two immediate masters are both spades. Existing journeys
+check both reported hands with all contracts available, including the old
+V1/V2/V3/V4 choices, without changing suited-opening requirements.
+
+Exploratory conditional-hand check, 17 November 2026: 200 uniform unseen
+distributions per hand, seeds 917000–917199; seat 0 holds the specified hand,
+dealer alternates 3/0, partner is V5 and opponents de Belote V3. Force 90 TA
+after normal own-hand/public-auction observations, then play complete deals.
+These are card-play probes with a fixed contract, not full-game bidding wins
+or calibrated success probabilities. The comparison is against the opening
+formula at `920e3df`; card play is unchanged.
+
+| Hand | Old → new opening | Made at forced 90 TA |
+| --- | --- | --- |
+| Reported hand | 90 → pass | 115/200 |
+| Reported hand, heart 7 → 9 | 100 → 80 | 155/200 |
+| Reported hand, diamond A → 9 | 90 → 80 | 149/200 |
+| Three isolated J, no belote | 80 → 80 | 121/200 |
+| Three J plus belote | 100 → 100 | 157/200 |
+| Two J including J-9-A, no belote | 80 → 80 | 164/200 |
+| Two J-9 pairs, no belote | 80 → 80 | 137/200 |
+
+The results support distinguishing controls and sequences from bonus points;
+they do not validate the thresholds on an independent sample. Most failures
+of the reported hand are failures to win the majority, so merely replacing
+90 with 80 would not make those deals succeed.
+
 After a trump round, retain the last trump on an attacking lead when a side
 suit is available and at most two enemy trumps remain possible. Partner's
 first announcement no longer overrides this control preservation. Count

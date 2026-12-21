@@ -1,13 +1,32 @@
 """V4 foundations, suit-switch support and explicit partner priorities."""
 
-from ..bidding import ActionType
+from ..bidding import ActionType, CoincheState
 from ..cards import Card, ContractMode, Rank, Suit
 from ..trick import partner_of, team_of, trick_winner
+from .brooklyn_modes import mode_value
 from .brooklyn_v4 import BrooklynBotV4
 
 
 class BrooklynBotV5(BrooklynBotV4):
+    def _mode_opening(self, hand, mode, *, on_lead=False):
+        ceiling = super()._mode_opening(hand, mode, on_lead=on_lead)
+        if mode is not ContractMode.TOUT_ATOUT or not ceiling:
+            return ceiling
+        value, controls = mode_value(hand, mode, on_lead=on_lead)
+        belotes = sum({Rank.ROI, Rank.DAME} <= {c.rank for c in hand if c.suit == suit}
+                      for suit in Suit)
+        playing_value = round(value - 20 * belotes, 2)
+        # Belote scores points, but cannot replace the tricks needed to open.
+        if controls < 3 and playing_value < 30:
+            return 0
+        jacks = sum(c.rank == Rank.VALET for c in hand)
+        if jacks < 3 and controls < 4:
+            return min(ceiling, 80)
+        return ceiling
+
     def _draw_trump(self, hand, trick, legal):
+        if self.is_attacking and self.contract.coinche_state is not CoincheState.NONE:
+            return None
         if (self.is_attacking and self._trump_led
                 and sum(c.suit == trick.atout for c in hand) == 1
                 and any(c.suit != trick.atout for c in legal)):
@@ -55,9 +74,26 @@ class BrooklynBotV5(BrooklynBotV4):
 
     def choose_card(self, hand, trick_state, legal_cards):
         trick = trick_state
+        if not trick.plays and trick.atout is ContractMode.SANS_ATOUT:
+            for suit in Suit:
+                held = [c for c in hand if c.suit == suit]
+                if len(held) < 2 or len(self._unknown_ranks(suit, hand, trick)) != 1:
+                    continue
+                top = min(held, key=lambda c: c.strength_index(trick.atout))
+                if self._is_master(top, trick.atout, trick):
+                    # Cash the master: the only outside card must follow,
+                    # establishing every remaining card in our suit.
+                    self.mode_purge_suits.add(suit)
         if (len(legal_cards) <= 1 or not trick.plays
                 or trick.atout is ContractMode.TOUT_ATOUT):
             return super().choose_card(hand, trick, legal_cards)
+        if (self.is_defending and isinstance(trick.atout, Suit)
+                and len(trick.plays) < 3 and trick.plays[0][1].suit == trick.atout):
+            winning = [c for c in legal_cards if self._hypo_winner(trick, c) == self.player_id]
+            if winning and not any(self._reasonably_safe(hand, trick, c) for c in winning):
+                # Climbing is mandatory, but spending extra points under a
+                # possible higher enemy trump is not (9/8 on 7 with J unseen).
+                return max(winning, key=lambda c: c.atout_strength_index())
         if (self.is_defending and isinstance(trick.atout, Suit)
                 and len(trick.plays) < 3 and trick.plays[0][1].suit != trick.atout):
             # Following a side suit: an exposed 10 is only a current winner.

@@ -215,9 +215,7 @@ legal = legal_cards(
     atout=PIQUE,
     current_player=2,
 )
-check("R4 - partenaire coupe, que de l'atout -> on peut jouer un atout PLUS FAIBLE",
-      C(S7, PIQUE) in legal)
-check("R4 - ... et aussi l'atout plus fort (liberté totale, pas obligation)",
+check("R4 - partenaire coupe, que de l'atout -> tous les atouts permis",
       same(legal, [C(V, PIQUE), C(S7, PIQUE)]))
 
 # 4b. Même situation mais le partenaire a coupé avec le Valet (atout maître
@@ -237,13 +235,13 @@ check("R4 - partenaire coupe au Valet, atouts faibles -> main entiere",
 
 # 4c. CONTRE-ÉPREUVE : « c'est le SEUL cas ». Ici l'ATOUT est demandé à
 #     l'entame (ce n'est donc pas une coupe) et notre partenaire est maître
-#     avec le 8 d'atout. On possède le 9 (plus fort) et le 7 (plus faible) :
-#     la règle 3 s'applique, on DOIT monter avec le 9 et le 7 est interdit.
+#     avec l'As d'atout. On possède le 9 (plus fort) et le 8 (plus faible) :
+#     la règle 3 s'applique, on DOIT monter avec le 9 et le 8 est interdit.
 legal = legal_cards(
-    hand=[C(N9, PIQUE), C(S7, PIQUE)],
+    hand=[C(N9, PIQUE), C(H8, PIQUE)],
     plays_so_far=[
         (3, C(S7, PIQUE)),   # entame à l'atout (7)
-        (0, C(H8, PIQUE)),   # notre partenaire monte et est maître
+        (0, C(AS, PIQUE)),   # notre partenaire monte et est maître
         (1, C(S7, TREFLE)),  # un adversaire se défausse (pas d'atout)
     ],
     atout=PIQUE,
@@ -251,24 +249,6 @@ legal = legal_cards(
 )
 check("R4 contre-epreuve - atout demande (pas une coupe), partenaire maitre -> on DOIT monter",
       same(legal, [C(N9, PIQUE)]))
-check("R4 contre-epreuve - l'atout plus faible (7) est bien interdit ici",
-      C(S7, PIQUE) not in legal)
-
-# 4d. CONTRE-ÉPREUVE : si notre partenaire n'est PAS maître (c'est un adversaire
-#     qui tient le pli avec un atout), on DOIT monter, la règle 4 ne s'applique pas.
-legal = legal_cards(
-    hand=[C(V, PIQUE), C(S7, PIQUE)],
-    plays_so_far=[
-        (3, C(AS, COEUR)),
-        (0, C(D10, COEUR)),   # notre partenaire fournit sans couper
-        (1, C(H8, PIQUE)),    # l'ADVERSAIRE coupe et tient le pli
-    ],
-    atout=PIQUE,
-    current_player=2,
-)
-check("R4 contre-epreuve - adversaire tient le pli -> on DOIT surcouper (Valet seul)",
-      same(legal, [C(V, PIQUE)]))
-
 
 # ===========================================================================
 # TEST D'INTÉGRATION — un pli complet joué légalement, remporté par le partenaire
@@ -283,13 +263,6 @@ trick_plays = [
     (1, C(S7, TREFLE)),    # adversaire défausse
     (2, C(S7, PIQUE)),     # nous : atout plus faible, autorisé par la règle 4
 ]
-check("Integration - le 7 d'atout est legal dans le pli de la regle 4",
-      C(S7, PIQUE) in legal_cards(
-          hand=[C(V, PIQUE), C(S7, PIQUE)],
-          plays_so_far=trick_plays[:3],
-          atout=PIQUE,
-          current_player=2,
-      ))
 check("Integration - le partenaire (0) remporte le pli",
       trick_winner(trick_plays, atout=PIQUE) == 0)
 
