@@ -232,18 +232,24 @@
       return humanRatingError ? "BeloElo indisponible" : "BeloElo : chargement…";
     }
 
-    function profileBeloEloHtml() {
-      const rating = humanRating ? formatRating(humanRating.rating) : "…";
-      const games = humanRating
-        ? formatGames(humanRating.games) + " jouée" + (humanRating.games > 1 ? "s" : "")
-        : (humanRatingError ? "Indisponible" : "Chargement…");
+    function beloEloSectionHtml(entry, options) {
+      const opts = options || {};
+      const prefix = opts.idPrefix || "profile-beloelo";
+      const rating = entry ? formatRating(entry.rating) : "…";
+      const games = entry
+        ? formatGames(entry.games) + " jouée" + (entry.games > 1 ? "s" : "")
+        : (opts.unavailable ? "Indisponible" : "Chargement…");
       return (
-        '<div class="profile-section" id="profile-beloelo">' +
+        '<div class="profile-section" id="' + prefix + '">' +
         '<h3>Classement BeloElo</h3>' +
-        '<p class="profile-beloelo-line"><b id="profile-beloelo-rating">' + escapeHtml(rating) +
-        '</b><span id="profile-beloelo-games">' + escapeHtml(games) + "</span></p>" +
+        '<p class="profile-beloelo-line"><b id="' + prefix + '-rating">' + escapeHtml(rating) +
+        '</b><span id="' + prefix + '-games">' + escapeHtml(games) + "</span></p>" +
         "</div>"
       );
+    }
+
+    function profileBeloEloHtml() {
+      return beloEloSectionHtml(humanRating, { unavailable: humanRatingError });
     }
 
     function renderHumanRating() {
@@ -463,6 +469,27 @@
       return '<button type="button" id="' + id + '" class="auth-avatar" aria-label="Mon profil" title="Mon profil">' + image + "</button>";
     }
 
+    function applyAvatar(id, name) {
+      const btn = byId(id);
+      const img = byId(id + "-img");
+      const mark = byId(id + "-mark");
+      const stored = storedAvatar();
+      if (!btn) return;
+      btn.style.backgroundColor = stored ? "" : avatarColor(name);
+      if (img && mark) {
+        if (stored) {
+          img.src = stored;
+          img.classList.remove("hidden");
+          mark.classList.add("hidden");
+        } else {
+          mark.textContent = avatarInitial(name);
+          mark.classList.remove("hidden");
+          img.classList.add("hidden");
+          img.src = "";
+        }
+      }
+    }
+
     // ------------------------------------------------------------------
     // Identité anonyme : un identifiant stable généré une fois par
     // navigateur (localStorage). Il sert de player_id pour enregistrer les
@@ -523,13 +550,13 @@
       area.innerHTML =
         '<div class="auth-user-row">' +
         avatarButton("btn-profile", label) +
-        '<span id="btn-profile-name" class="auth-user-name" title="' + escapeHtml(email) + '">' + escapeHtml(label) + "</span>" +
+        '<button type="button" id="btn-friends" class="auth-chip">Amis</button>' +
         '<button type="button" id="btn-logout" class="auth-chip">Déconnexion</button>' +
         "</div>";
       const profile = byId("btn-profile");
       if (profile) profile.onclick = openProfile;
-      const profileName = byId("btn-profile-name");
-      if (profileName) profileName.onclick = openProfile;
+      const friendsButton = byId("btn-friends");
+      if (friendsButton) friendsButton.onclick = openFriends;
       const homeHistory = byId("btn-home-history");
       if (homeHistory) homeHistory.onclick = openHistoryList;
       const logout = byId("btn-logout");
@@ -546,8 +573,7 @@
         dashboardTitle.onclick = openProfile;
         dashboardTitle.onkeydown = event => { if (event.key === "Enter") openProfile(); };
       }
-      const mark = byId("btn-profile-mark");
-      if (mark) mark.style.backgroundColor = avatarColor(label);
+      applyAvatar("btn-profile", label);
     }
 
     async function signOut() {
@@ -823,8 +849,7 @@
         '<span id="profile-avatar-mark" class="profile-avatar-mark" aria-hidden="true">👤</span>' +
         '</button>' +
         '<div class="profile-identity">' +
-        '<h2 id="profile-title">Mon profil</h2>' +
-        '<p id="profile-name" class="profile-name"></p>' +
+        '<h2 id="profile-title"></h2>' +
         '</div>' +
         '</div>' +
         '<div id="profile-avatar-pick" class="profile-avatar-pick hidden">' +
@@ -922,10 +947,9 @@
       return stats;
     }
 
-    function renderProfile(rows) {
-      const body = byId("profile-body");
-      if (!body) return;
-      const stats = computeStats(rows);
+    function statsHtml(stats, options) {
+      const opts = options || {};
+      const possessive = opts.possessive === "son" ? "son" : "ton";
       const diff = stats.pointsFor - stats.pointsAgainst;
       const signedDiff = (diff > 0 ? "+" : "") + diff;
       let html =
@@ -938,12 +962,12 @@
         '<div class="profile-kpi"><b>' + signedDiff + "</b><span>différentiel</span></div>" +
         "</div>";
 
-      html += profileBeloEloHtml();
+      html += opts.beloeloHtml !== undefined ? opts.beloeloHtml : profileBeloEloHtml();
 
       html += '<div class="profile-section"><h3>Réussite des contrats</h3>';
       if (!stats.contracts.deals) {
         html += '<p class="history-empty">' + (stats.analysedDeals
-          ? "Aucun contrat pris par ton équipe pour l'instant."
+          ? "Aucun contrat pris par " + possessive + " équipe pour l'instant."
           : "Les statistiques de contrats démarreront avec les prochaines parties jouées.") + "</p>";
       } else {
         html += '<table class="profile-table"><thead><tr><th>Contrat</th><th>Pris</th><th>Réussis</th><th>%</th></tr></thead><tbody>';
@@ -979,8 +1003,13 @@
         html += "</tbody></table>";
       }
       html += "</div>";
+      return html;
+    }
 
-      body.innerHTML = html;
+    function renderProfile(rows) {
+      const body = byId("profile-body");
+      if (!body) return;
+      body.innerHTML = statsHtml(computeStats(rows));
     }
 
     async function fetchGames(withSummaries) {
@@ -1484,29 +1513,8 @@
 
     function renderProfileAvatar() {
       const name = displayName();
-      const stored = storedAvatar();
-      const applyAvatar = (id) => {
-        const btn = byId(id);
-        const img = byId(id + "-img");
-        const mark = byId(id + "-mark");
-        if (!btn) return;
-        btn.style.backgroundColor = stored ? "" : avatarColor(name);
-        if (img && mark) {
-          if (stored) {
-            img.src = stored;
-            img.classList.remove("hidden");
-            mark.classList.add("hidden");
-          } else {
-            mark.textContent = avatarInitial(name);
-            mark.style.backgroundColor = avatarColor(name);
-            mark.classList.remove("hidden");
-            img.classList.add("hidden");
-            img.src = "";
-          }
-        }
-      };
-      applyAvatar("profile-avatar");
-      applyAvatar("btn-profile");
+      applyAvatar("profile-avatar", name);
+      applyAvatar("btn-profile", name);
       const pick = byId("profile-avatar-pick");
       if (pick) pick.classList.add("hidden");
       const avatarBtn = byId("profile-avatar");
@@ -1544,8 +1552,8 @@
     async function openProfile() {
       ensureProfileOverlay();
       const body = byId("profile-body");
-      const nameEl = byId("profile-name");
-      if (nameEl) nameEl.textContent = displayName();
+      const titleEl = byId("profile-title");
+      if (titleEl) titleEl.textContent = displayName();
       renderProfileAvatar();
       if (body) body.innerHTML = '<p class="history-empty">Chargement…</p>';
       toggle("profile-overlay", true);
@@ -1565,6 +1573,338 @@
       } catch (error) {
         if (body) body.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(error)) + "</p>";
         console.warn("[auth] profil indisponible :", error);
+      }
+    }
+
+    // ----------------------------------------------------------------
+    // Amis : recherche par nom d'utilisateur exact, demandes à accepter,
+    // liste et fiche de statistiques agrégées. Tout passe par les RPC
+    // Supabase ; aucune main ni partie d'un ami n'est téléchargée.
+    // ----------------------------------------------------------------
+    let friendSearchRequest = 0;
+    let lastFriendSearch = "";
+
+    function ensureFriendsOverlay() {
+      if (byId("friends-overlay")) return;
+      const overlay = document.createElement("div");
+      overlay.id = "friends-overlay";
+      overlay.className = "overlay interactive hidden";
+      overlay.innerHTML =
+        '<div class="overlay-box friends-box" role="dialog" aria-modal="true" aria-labelledby="friends-title">' +
+          '<div class="profile-head">' +
+            '<div class="profile-identity">' +
+              '<h2 id="friends-title">Amis</h2>' +
+              '<p class="profile-name">Retrouve un joueur par son nom d’utilisateur.</p>' +
+            '</div>' +
+          '</div>' +
+          '<form id="friends-search-form" class="friends-search">' +
+            '<input id="friends-search-input" type="text" maxlength="20" placeholder="Nom d’utilisateur exact" autocomplete="off" />' +
+            '<button type="submit" id="friends-search-submit" class="btn btn-primary btn-small">Chercher</button>' +
+          '</form>' +
+          '<div id="friends-search-result" class="friends-search-result"></div>' +
+          '<section class="friends-section"><h3>Demandes reçues</h3><div id="friends-requests"></div></section>' +
+          '<section class="friends-section"><h3>Mes amis</h3><div id="friends-list"></div></section>' +
+          '<button id="btn-friends-close" class="btn btn-primary" type="button">Fermer</button>' +
+        '</div>';
+      document.body.appendChild(overlay);
+      const close = byId("btn-friends-close");
+      if (close) close.onclick = () => toggle("friends-overlay", false);
+      const form = byId("friends-search-form");
+      if (form) {
+        form.addEventListener("submit", event => {
+          event.preventDefault();
+          searchFriend();
+        });
+      }
+      overlay.addEventListener("click", event => {
+        const action = event.target.closest("[data-friend-action]");
+        if (action) {
+          event.preventDefault();
+          handleFriendAction(
+            action.getAttribute("data-friend-action"),
+            action.getAttribute("data-friendship-id"),
+            action.getAttribute("data-user-id"),
+            action.getAttribute("data-username")
+          );
+          return;
+        }
+        if (event.target === overlay) toggle("friends-overlay", false);
+      });
+    }
+
+    function ensureFriendProfileOverlay() {
+      if (byId("friend-profile-overlay")) return;
+      const overlay = document.createElement("div");
+      overlay.id = "friend-profile-overlay";
+      overlay.className = "overlay interactive hidden";
+      overlay.innerHTML =
+        '<div class="overlay-box profile-box" role="dialog" aria-modal="true" aria-labelledby="friend-profile-title">' +
+          '<div class="profile-head">' +
+            '<span id="friend-profile-avatar" class="profile-avatar friend-profile-avatar" aria-hidden="true">?</span>' +
+            '<div class="profile-identity">' +
+              '<h2 id="friend-profile-title">Profil</h2>' +
+              '<p id="friend-profile-name" class="profile-name"></p>' +
+            '</div>' +
+          '</div>' +
+          '<div id="friend-profile-body"></div>' +
+          '<button id="btn-friend-profile-close" class="btn btn-primary" type="button">Fermer</button>' +
+        '</div>';
+      document.body.appendChild(overlay);
+      const close = byId("btn-friend-profile-close");
+      if (close) close.onclick = () => toggle("friend-profile-overlay", false);
+      overlay.addEventListener("click", event => {
+        if (event.target === overlay) toggle("friend-profile-overlay", false);
+      });
+    }
+
+    async function openFriends() {
+      ensureFriendsOverlay();
+      const result = byId("friends-search-result");
+      if (result) result.innerHTML = "";
+      lastFriendSearch = "";
+      toggle("friends-overlay", true);
+      await refreshFriends();
+    }
+
+    async function refreshFriends() {
+      const requestsEl = byId("friends-requests");
+      const listEl = byId("friends-list");
+      if (!requestsEl || !listEl) return;
+      requestsEl.innerHTML = '<p class="history-empty">Chargement…</p>';
+      listEl.innerHTML = "";
+      try {
+        const { data, error } = await client.rpc("friends_list");
+        if (error) throw error;
+        renderFriends(Array.isArray(data) ? data : []);
+      } catch (error) {
+        requestsEl.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(error)) + "</p>";
+        console.warn("[friends] liste indisponible :", error);
+      }
+    }
+
+    function friendItemHtml(row, kind) {
+      const friendshipId = escapeHtml(row.friendship_id || "");
+      const userId = escapeHtml(row.user_id || "");
+      const username = row.username || "Joueur";
+      const name = escapeHtml(username);
+      let actions;
+      if (kind === "in") {
+        actions =
+          '<button type="button" class="btn btn-small btn-primary" data-friend-action="accept" data-friendship-id="' + friendshipId + '">Accepter</button>' +
+          '<button type="button" class="btn btn-small" data-friend-action="decline" data-friendship-id="' + friendshipId + '">Refuser</button>';
+      } else if (kind === "out") {
+        actions =
+          '<span class="friend-note">Demande envoyée</span>' +
+          '<button type="button" class="btn btn-small" data-friend-action="cancel" data-friendship-id="' + friendshipId + '">Annuler</button>';
+      } else {
+        actions =
+          '<button type="button" class="btn btn-small btn-primary" data-friend-action="view" data-user-id="' + userId + '" data-username="' + name + '">Voir le profil</button>' +
+          '<button type="button" class="btn btn-small" data-friend-action="remove" data-friendship-id="' + friendshipId + '">Retirer</button>';
+      }
+      return '<div class="friend-item">' +
+        '<span class="friend-avatar" style="background:' + avatarColor(username) + '">' + escapeHtml(avatarInitial(username)) + '</span>' +
+        '<span class="friend-name">' + name + '</span>' +
+        '<span class="friend-actions">' + actions + '</span>' +
+        '</div>';
+    }
+
+    function renderFriends(rows) {
+      const requestsEl = byId("friends-requests");
+      const listEl = byId("friends-list");
+      if (!requestsEl || !listEl) return;
+      const incoming = rows.filter(row => row.status === "pending" && row.direction === "in");
+      const outgoing = rows.filter(row => row.status === "pending" && row.direction === "out");
+      const friends = rows.filter(row => row.status === "accepted");
+      requestsEl.innerHTML = incoming.length
+        ? incoming.map(row => friendItemHtml(row, "in")).join("")
+        : '<p class="history-empty">Aucune demande en attente.</p>';
+      const parts = [];
+      if (outgoing.length) {
+        parts.push('<p class="friends-subtitle">Demandes envoyées</p>' +
+          outgoing.map(row => friendItemHtml(row, "out")).join(""));
+      }
+      parts.push(friends.length
+        ? friends.map(row => friendItemHtml(row, "friend")).join("")
+        : '<p class="history-empty">Aucun ami pour l’instant. Cherche un nom d’utilisateur ci-dessus.</p>');
+      listEl.innerHTML = parts.join("");
+    }
+
+    async function searchFriend() {
+      const input = byId("friends-search-input");
+      const username = input ? input.value.trim().slice(0, 20) : "";
+      const resultEl = byId("friends-search-result");
+      if (!resultEl) return;
+      if (!username) {
+        resultEl.innerHTML = '<p class="history-empty">Entre un nom d’utilisateur.</p>';
+        return;
+      }
+      lastFriendSearch = username;
+      await runFriendSearch(username, false);
+    }
+
+    async function runFriendSearch(username, quiet) {
+      const resultEl = byId("friends-search-result");
+      if (!resultEl) return;
+      const request = ++friendSearchRequest;
+      if (!quiet) resultEl.innerHTML = '<p class="history-empty">Recherche…</p>';
+      try {
+        const { data, error } = await client.rpc("friends_search", { p_username: username });
+        if (request !== friendSearchRequest) return;
+        if (error) throw error;
+        if (!data || !data.found) {
+          resultEl.innerHTML = '<p class="history-empty">Aucun compte avec ce nom d’utilisateur.</p>';
+          return;
+        }
+        if (data.self) {
+          resultEl.innerHTML = '<p class="history-empty">C’est ton propre compte.</p>';
+          return;
+        }
+        resultEl.innerHTML = friendSearchResultHtml(data);
+      } catch (error) {
+        if (request !== friendSearchRequest) return;
+        resultEl.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(error)) + "</p>";
+        console.warn("[friends] recherche impossible :", error);
+      }
+    }
+
+    function friendSearchResultHtml(data) {
+      const username = data.username || "Joueur";
+      const name = escapeHtml(username);
+      const userId = escapeHtml(data.user_id || "");
+      const friendshipId = escapeHtml(data.friendship_id || "");
+      let actions;
+      if (data.status === "friends") {
+        actions = '<button type="button" class="btn btn-small btn-primary" data-friend-action="view" data-user-id="' + userId + '" data-username="' + name + '">Voir le profil</button>';
+      } else if (data.status === "pending_out") {
+        actions = '<span class="friend-note">Demande envoyée</span>' +
+          '<button type="button" class="btn btn-small" data-friend-action="cancel" data-friendship-id="' + friendshipId + '">Annuler</button>';
+      } else if (data.status === "pending_in") {
+        actions = '<span class="friend-note">T’a envoyé une demande</span>' +
+          '<button type="button" class="btn btn-small btn-primary" data-friend-action="accept" data-friendship-id="' + friendshipId + '">Accepter</button>' +
+          '<button type="button" class="btn btn-small" data-friend-action="decline" data-friendship-id="' + friendshipId + '">Refuser</button>';
+      } else {
+        actions = '<button type="button" class="btn btn-small btn-primary" data-friend-action="add" data-username="' + name + '">Ajouter</button>';
+      }
+      return '<div class="friend-item friend-search-result">' +
+        '<span class="friend-avatar" style="background:' + avatarColor(username) + '">' + escapeHtml(avatarInitial(username)) + '</span>' +
+        '<span class="friend-name">' + name + '</span>' +
+        '<span class="friend-actions">' + actions + '</span>' +
+        '</div>';
+    }
+
+    async function handleFriendAction(action, friendshipId, userId, username) {
+      if (!action) return;
+      try {
+        if (action === "view") {
+          await openFriendProfile(userId, username);
+          return;
+        }
+        if (action === "add") {
+          const { data, error } = await client.rpc("friends_request", { p_username: username || "" });
+          if (error) throw error;
+          if (data && data.status === "pending_out") toast("Demande envoyée.");
+          else if (data && data.status === "friends") toast("Ami ajouté !");
+          else if (data && data.status === "not_found") toast("Aucun compte avec ce nom d’utilisateur.");
+          else if (data && data.status === "self") toast("C’est ton propre compte.");
+        } else if (action === "accept" || action === "decline") {
+          const { data, error } = await client.rpc("friends_respond", {
+            p_friendship_id: friendshipId,
+            p_accept: action === "accept",
+          });
+          if (error) throw error;
+          if (data && data.status === "accepted") toast("Ami ajouté !");
+          else if (data && data.status === "declined") toast("Demande refusée.");
+          else if (data && data.status === "not_found") toast("Cette demande n’existe plus.");
+        } else if (action === "cancel" || action === "remove") {
+          const { error } = await client.rpc("friends_remove", { p_friendship_id: friendshipId });
+          if (error) throw error;
+          toast(action === "cancel" ? "Demande annulée." : "Ami retiré.");
+        }
+        await refreshFriends();
+        if (lastFriendSearch) await runFriendSearch(lastFriendSearch, true);
+      } catch (error) {
+        toast(humanError(error));
+        console.warn("[friends] action impossible :", error);
+      }
+    }
+
+    function friendStatsToStats(data) {
+      const contracts = data.contracts || {};
+      const coinches = data.coinches || {};
+      return {
+        games: Number(data.games) || 0,
+        decided: Number(data.decided) || 0,
+        wins: Number(data.wins) || 0,
+        losses: Number(data.losses) || 0,
+        pointsFor: Number(data.points_for) || 0,
+        pointsAgainst: Number(data.points_against) || 0,
+        targets: (Array.isArray(data.targets) ? data.targets : []).map(row => ({
+          target: Number(row.target) || 0,
+          games: Number(row.games) || 0,
+          wins: Number(row.wins) || 0,
+        })),
+        contracts: {
+          deals: Number(contracts.deals) || 0,
+          success: Number(contracts.success) || 0,
+          asDeclarer: {
+            deals: Number(contracts.as_declarer_deals) || 0,
+            success: Number(contracts.as_declarer_success) || 0,
+          },
+          byAmount: (Array.isArray(contracts.by_amount) ? contracts.by_amount : []).map(row => ({
+            label: row.label,
+            amount: Number(row.amount) || 0,
+            deals: Number(row.deals) || 0,
+            success: Number(row.success) || 0,
+          })),
+        },
+        coinches: {
+          made: Number(coinches.made) || 0,
+          madeWon: Number(coinches.made_won) || 0,
+          suffered: Number(coinches.suffered) || 0,
+          sufferedHeld: Number(coinches.suffered_held) || 0,
+        },
+        analysedDeals: Number(data.analysed_deals) || 0,
+        beloelo: data.beloelo || null,
+      };
+    }
+
+    async function openFriendProfile(userId, username) {
+      if (!userId) return;
+      ensureFriendProfileOverlay();
+      const body = byId("friend-profile-body");
+      const nameEl = byId("friend-profile-name");
+      const titleEl = byId("friend-profile-title");
+      const avatar = byId("friend-profile-avatar");
+      if (nameEl) nameEl.textContent = username || "";
+      if (titleEl) titleEl.textContent = "Profil de " + (username || "l’ami");
+      if (avatar) {
+        avatar.textContent = avatarInitial(username || "?");
+        avatar.style.backgroundColor = avatarColor(username || "?");
+      }
+      if (body) body.innerHTML = '<p class="history-empty">Chargement…</p>';
+      toggle("friend-profile-overlay", true);
+      try {
+        const { data, error } = await client.rpc("friends_stats", { p_user_id: userId });
+        if (error) throw error;
+        if (!data || data.error) {
+          if (body) body.innerHTML = '<p class="history-empty">' +
+            (data && data.error === "forbidden"
+              ? "Tu dois être ami avec ce joueur pour voir son profil."
+              : "Profil indisponible.") + "</p>";
+          return;
+        }
+        const stats = friendStatsToStats(data);
+        if (nameEl) nameEl.textContent = data.username || username || "";
+        if (titleEl) titleEl.textContent = "Profil de " + (data.username || username || "l’ami");
+        if (body) {
+          body.innerHTML = statsHtml(stats, {
+            possessive: "son",
+            beloeloHtml: beloEloSectionHtml(stats.beloelo, { idPrefix: "friend-beloelo" }),
+          });
+        }
+      } catch (error) {
+        if (body) body.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(error)) + "</p>";
+        console.warn("[friends] profil indisponible :", error);
       }
     }
 
@@ -1698,6 +2038,16 @@
     });
     document.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;
+      const friendProfile = byId("friend-profile-overlay");
+      if (friendProfile && !friendProfile.classList.contains("hidden")) {
+        toggle("friend-profile-overlay", false);
+        return;
+      }
+      const friendsOverlay = byId("friends-overlay");
+      if (friendsOverlay && !friendsOverlay.classList.contains("hidden")) {
+        toggle("friends-overlay", false);
+        return;
+      }
       const historyScreen = byId("screen-history");
       if (historyScreen && !historyScreen.classList.contains("hidden")) historyBack();
     });

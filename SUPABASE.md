@@ -90,6 +90,12 @@ au projet le 21 décembre 2026) ajoute le classement BeloElo décrit ci-dessous.
 `supabase/setup.sql` contient aussi ces tables, politiques RLS et fonctions
 (idempotent).
 
+La migration `20261221140000_friendships.sql` (appliquée au projet le
+21 décembre 2026) ajoute les amis décrits plus bas. Elle recrée aussi
+`public.players` de façon idempotente si elle manque (elle avait disparu de la
+base courante, où seuls deux comptes Google sans pseudo existaient) et
+`supabase/setup.sql` contient le même bloc amis.
+
 ## 3. Brancher le backend Render
 
 Dans Render → le service → **Environment**, ajouter :
@@ -284,6 +290,56 @@ lisibles par les clients.
   rafraîchit l'affichage.
 - Tests ciblés : `tests/test_beloelo.py` (formules, valeurs par défaut, API
   bots, propagation `user_id`/`seat_accounts`, reprises de siège).
+
+## Amis
+
+Le bouton **Amis** n'apparaît que pour un compte connecté, à côté du prénom et
+de **Déconnexion**. Il ouvre une fenêtre modale (créée par `auth.js`, commune
+aux deux frontends) qui permet de :
+
+- **chercher un joueur par nom d'utilisateur exact** (insensible à la casse) ;
+  aucun annuaire ni recherche partielle n'est exposé, donc on ne découvre un
+  compte qu'en connaissant déjà son pseudo ;
+- **envoyer une demande d'ami** ; le destinataire la voit dans « Demandes
+  reçues » et peut l'accepter ou la refuser. Deux demandes réciproques
+  s'acceptent automatiquement. Une demande envoyée peut être annulée, un ami
+  retiré ;
+- ouvrir la **fiche d'un ami** : BeloElo, parties, victoires, taux de victoire,
+  points marqués/adverses, différentiel, réussite des contrats par montant et
+  comme preneur, coinches posées/subies et victoires par score cible. Ces
+  statistiques sont agrégées côté base ; aucune partie, main, ni reprise de
+  donnes d'un ami n'est téléchargée (contrairement à son propre historique).
+
+Un compte Google sans nom d'utilisateur ne peut pas être trouvé par recherche
+et n'apparaît pas dans les listes d'amis (il n'a pas de ligne `players`). La
+table `public.players` (pseudo unique, `auth_user_id`) est recréée par la
+migration des amis si elle manque.
+
+Modèle et fonctions (migration `20261221140000_friendships.sql`, appliquée au
+projet le 21 décembre 2026 ; même SQL dans `supabase/setup.sql`) :
+
+- `friendships` : `requester_id`, `addressee_id`, `status` (`pending` ou
+  `accepted`), `created_at`, `responded_at`, contrainte anti-soi et index
+  unique sur la paire non ordonnée (une seule relation par paire, quel que
+  soit le sens). RLS : lecture seule par les deux comptes concernés ; écritures
+  directes révoquées, tout passe par les RPC ;
+- `friends_search(p_username)` → `{found, self, user_id, username, status,
+  friendship_id}` avec `status` parmi `none`, `pending_out`, `pending_in`,
+  `friends` ;
+- `friends_list()` → demandes reçues/envoyées et amis avec `friendship_id`,
+  `user_id`, `username`, `status`, `direction` (`in`/`out`), `created_at` ;
+- `friends_request(p_username)` → `pending_out`, `friends`, `self` ou
+  `not_found` (accepte automatiquement une demande réciproque déjà reçue) ;
+- `friends_respond(p_friendship_id, p_accept)` → `accepted`, `declined` ou
+  `not_found` (seul le destinataire d'une demande en attente peut répondre) ;
+- `friends_remove(p_friendship_id)` → booléen (ami ou demande de l'appelant) ;
+- `friends_stats(p_user_id)` → statistiques agrégées calculées depuis
+  `game_history` et `beloelo_players` (mêmes règles que `computeStats`) ;
+  renvoie `{"error":"forbidden"}` sans amitié acceptée (ou pour soi-même).
+
+Toutes ces fonctions sont `security definer`, révoquées pour `public` et
+`anon`, exécutables seulement par `authenticated`. Elles vérifient
+`auth.uid()`. Aucune clé secrète n'est utilisée côté client.
 
 ## Sécurité
 

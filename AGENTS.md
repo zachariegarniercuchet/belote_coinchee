@@ -117,7 +117,8 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `serialize.py` | Conversion cartes/enchères en données JSON et identifiants de cartes. |
 | `game_export.py` | Format JSON d'analyse des donnes terminées, enchères complètes et plis résolus après tablage distingués. |
 | `index.html`, `app.js`, `style.css` | Interface principale, servie par Flask ; `index.html` utilise Jinja. |
-| `auth.js` | Comptes optionnels Supabase : connexion/inscription email, mode invité, historique, fiche de profil et statistiques (connectés uniquement). Fichier identique dans les deux frontends, chargé après `app.js`. |
+| `auth.js` | Comptes optionnels Supabase : connexion/inscription email, mode invité, historique, fiche de profil et statistiques, et amis (recherche par pseudo exact, demandes à accepter, fiche agrégée d'un ami) — connectés uniquement. Fichier identique dans les deux frontends, chargé après `app.js`. |
+| `supabase/migrations/20261221140000_friendships.sql` | Amis : table `friendships` et RPC `friends_search`, `friends_list`, `friends_request`, `friends_respond`, `friends_remove`, `friends_stats` (recrée aussi `public.players` si absente). |
 | `logo/` | Emblème source du 10 de trèfle (originaux) et icônes dérivées : favicons 16/32 px et icône Apple 180 px, recolorées aux couleurs du site. |
 | `frontend-github-pages/` | Copie statique de l'interface pour un backend distant. |
 | `supabase/setup.sql`, `SUPABASE.md` | Table `game_history` avec RLS et guide de mise en route des comptes (Render, GitHub Pages, Google plus tard). |
@@ -1130,3 +1131,30 @@ vérifie deux donnes passées, le donneur suivant, les phases, scores et états 
   `test_rules.py` 18/0, `test_card_play_rules.py` 17/0 — OK. `/api/bots`
   contrôlé avec le client de test Flask : 12 bots dont `neuro_v3`.
   Vérification navigateur non faite.
+
+## Mise à jour du 21 décembre 2026 — amis (recherche, demandes, fiche agrégée)
+
+- Ajout d'un bouton **Amis** dans la zone de compte connecté (absent en
+  invité). Modale `#friends-overlay` : recherche par nom d'utilisateur exact
+  (insensible à la casse, sans annuaire ni recherche partielle), demande à
+  accepter/refuser (demandes réciproques acceptées automatiquement), annulation
+  d'une demande, retrait d'un ami. Un clic sur un ami ouvre
+  `#friend-profile-overlay` : BeloElo et statistiques agrégées uniquement
+  (mêmes rubriques que `computeStats`), jamais les parties, mains ou plis.
+- Les deux `app.js` ne changent pas : toute l'interface amis est créée
+  dynamiquement par `auth.js` (identique dans les deux frontends) et stylée
+  dans `style.css` (identique dans les deux frontends).
+- Supabase : migration `20261221140000_friendships.sql` appliquée au projet
+  le 21 décembre 2026 (même SQL ajouté à `supabase/setup.sql`). Elle recrée
+  aussi `public.players` si elle manque (absente de la base courante, où seuls
+  deux comptes Google sans pseudo existaient) et ajoute `friendships` (RLS
+  lecture seule pour les deux comptes, écritures révoquées) et les RPC
+  `security definer` `friends_search`, `friends_list`, `friends_request`,
+  `friends_respond`, `friends_remove`, `friends_stats`, réservées à
+  `authenticated`. `friends_stats` renvoie `{"error":"forbidden"}` sans amitié
+  acceptée. Aucun appel direct aux tables depuis le navigateur.
+- Vérifications : `node --check` OK sur `auth.js` et les copies ;
+  `node --check` OK sur les `app.js` ; cycle complet testé en transaction SQL
+  annulée sur le projet (recherche, demande, refus des stats avant
+  acceptation, acceptation, stats, retrait). Vérification navigateur non
+  faite. Suites `unittest` : voir le résultat de cette livraison.
