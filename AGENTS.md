@@ -94,7 +94,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `belote/scoring.py` | Belote, dix de der, capot et score d'une donne. |
 | `belote/game.py` | `Donne`, `DonneLog`, `Game`, cumul et fin de partie pour le moteur synchrone. |
 | `belote/player.py`, `belote/human_cli.py` | Interface `Player` et joueur humain en console. |
-| `belote/bots/` | Bots classiques et Spark ; catalogue/fabriques dans `registry.py`. `neuro/` : NeuroBot (`neuro_v1`, `neuro_v2`), réseaux appris en inférence NumPy, poids `weights/neuro_v1.npz` et `weights/neuro_v2.npz` versionnés ; test `tests/test_neuro_bot.py`. |
+| `belote/bots/` | Bots classiques et Spark ; catalogue/fabriques dans `registry.py`. `neuro/` : NeuroBot (`neuro_v1`, `neuro_v2`, `neuro_v3`), réseaux appris en inférence NumPy, poids `weights/neuro_v1.npz`, `weights/neuro_v2.npz` et `weights/neuro_v3.npz` versionnés ; test `tests/test_neuro_bot.py`. |
 | `cli.py` | Lancement d'une partie en console, humains et bots. |
 | `server.py` | Application Flask, routes HTTP et événements Socket.IO. |
 | `extensions.py` | Instance Socket.IO partagée, mode `threading` et configuration CORS. |
@@ -307,7 +307,7 @@ le salon et la partie. Les versions restent dans les métadonnées et le
 sélecteur pour distinguer les moteurs. Garder les identifiants API inchangés :
 `spark`/`spark_v1` à `spark_v3` sont de Belote v0 à v3 (aristos).
 Les bots historiques ont Zach pour auteur ; la famille Brooklyn (`brooklyn_v1`
-à `brooklyn_v5`) est de David (Miles, Nora, Eli, Maya), et Neuro (`neuro_v1`, `neuro_v2`)
+à `brooklyn_v5`) est de David (Miles, Nora, Eli, Maya), et Neuro (`neuro_v1` à `neuro_v3`)
 est de Zach (Ada, Alan, Grace, Kurt, thème Machines). West (`random`) et
 Bohème (`heuristic`) sont archivés dans `ARCHIVED_BOTS` : leur code et leurs
 anciens portraits restent dans le dépôt, mais ils ne sont plus exposés par le
@@ -1055,3 +1055,33 @@ vérifie deux donnes passées, le donneur suivant, les phases, scores et états 
 - Vérification navigateur **faite** (Chromium local) : bouton présent,
   désactivé sans prénom, activé après saisie, clic menant au bon salon sans
   renseigner le code ; `node --check` OK sur les quatre fichiers JS.
+
+## Mise à jour du 21 décembre 2026 — Neuro v3 (agent v5, SA/TA)
+
+- Ajout du meilleur agent v5 du dépôt de recherche `formalisme_coinche`
+  (`v5n_scr_a`, 6844 itérations, round 2 « naturel », n°1 de l'arène v5)
+  comme **nouveau** bot `neuro_v3` (« Neuro v3 »), sans modifier `neuro_v1`
+  ni `neuro_v2`. Poids NumPy exportés dans `belote/bots/weights/neuro_v3.npz`
+  (4,0 Mo, sans torch) et versionnés pour Render ; `NeuroBot` accepte
+  désormais `WEIGHTS_V3`. Contrairement à v1/v2, v3 gère lui-même les
+  contrats à la couleur, Sans Atout et Tout Atout.
+- `NeuroBot` lit dans `meta` les options `extra_feats`, `sata` et `n_actions`
+  (83 pour v1/v2, 111 pour v3) ; les blocs d'observation correspondants ne
+  sont ajoutés que si le réseau les attend. Les copies `vecenv.py` et
+  `features.py` sont régénérées depuis le dépôt de recherche (v5 SA/TA).
+  Les annonces de belote sont suivies dans `bel_pub_n`, y compris en TA ;
+  v1/v2 continuent de confier les donnes SA/TA à de Belote v3.
+- Descriptions des trois Neuro réécrites courtes et centrées sur le style de
+  jeu : v1 coinche souvent avec des contrats modestes, v2 monte les contrats
+  sans presque jamais coincher, v3 joue souvent Tout Atout et coinche
+  beaucoup (couleur, SA et TA).
+- Parité vérifiée : logits NumPy vs checkpoint PyTorch sur 2442 états
+  (écart max 2,3e-5) ; copies `vecenv`/`features` identiques au dépôt de
+  recherche sur 256 donnes aléatoires (avec et sans `sata`) ; rejeu décision
+  par décision de `neuro_v3` contre le miroir direct sur 25 donnes sans
+  réclamation (1035 décisions identiques, 0 repli) ; 120 donnes contre
+  `brooklyn_v4` avec 37 contrats SA/TA et 0 repli.
+- Tests : `test_neuro_bot.py` (v1/v2/v3, SA/TA et replis), `test_lobby.py`,
+  `test_rules.py` 18/0, `test_card_play_rules.py` 17/0 — OK. `/api/bots`
+  contrôlé avec le client de test Flask : 12 bots dont `neuro_v3`.
+  Vérification navigateur non faite.

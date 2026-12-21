@@ -2,8 +2,9 @@
 
 Un parcours représentatif : NeuroBot face à Brooklyn v4, qui annonce parfois Sans Atout / Tout
 Atout. On vérifie que chaque donne se termine avec des coups légaux (le moteur lève une erreur
-sinon), que le réseau joue lui-même les donnes à la couleur et ne passe la main au bot par défaut
-que si SA/TA apparaît dans les enchères, et que chaque décision reste rapide.
+sinon), que le réseau joue lui-même les donnes à la couleur, que v1/v2 passent la main au bot par
+défaut dès que SA/TA apparaît dans les enchères, que v3 gère seul couleur, SA et TA (aucun repli),
+et que chaque décision reste rapide.
 """
 import random
 import time
@@ -17,10 +18,11 @@ from belote.game import Donne
 
 class NeuroBotTest(unittest.TestCase):
     def test_complete_deals_against_brooklyn_with_sa_ta(self):
-        for bot_id in ('neuro_v1', 'neuro_v2'):
+        for bot_id in ('neuro_v1', 'neuro_v2', 'neuro_v3'):
             with self.subTest(bot_id=bot_id):
                 decisions = []
                 suit_donnes = mode_donnes = 0
+                own_mode_bids = 0
                 for i in range(24):
                     players = {}
                     for p in range(4):
@@ -41,11 +43,19 @@ class NeuroBotTest(unittest.TestCase):
                                 for _, a in log.bidding_history)
                     if modes:
                         mode_donnes += 1
+                        own_mode_bids += sum(
+                            1 for p, a in log.bidding_history
+                            if p % 2 == i % 2 and a.type is ActionType.ENCHERE
+                            and not isinstance(a.suit, Suit)
+                        )
                     else:
                         suit_donnes += 1
+                    if bot_id == 'neuro_v3' or not modes:
                         self.assertEqual([b.n_fallback for b in neuro], [0, 0], f'{bot_id} donne {i}')
                 self.assertGreater(suit_donnes, 10)
                 self.assertGreater(mode_donnes, 0)
+                if bot_id == 'neuro_v3':
+                    self.assertGreater(own_mode_bids, 0)
                 self.assertLess(max(decisions), 5.0)
 
 

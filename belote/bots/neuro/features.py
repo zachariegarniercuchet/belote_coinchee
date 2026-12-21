@@ -1,5 +1,5 @@
-# COPIE de `formalisme_coinche/src/agent/features.py` (2026-12-15), utilisée par le bot NeuroBot.
-# Ne pas modifier ici : régénérer depuis le dépôt de recherche si le modèle change.
+# COPIE de `formalisme_coinche/src/agent/features.py` (2026-12-21, v5 SA/TA), utilis?e par NeuroBot.
+# Ne pas modifier ici : r?g?n?rer depuis le d?p?t de recherche si le mod?le change.
 """Observations (NumPy) à partir de VecCoinche, toujours du point de vue du joueur qui agit.
 
 Sièges relatifs : 0 = moi, 1 = adversaire de gauche (joue après moi), 2 = partenaire, 3 = adversaire de droite.
@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from .vecenv import BID, CAPOT_LEVEL, LEVEL_POINTS, N_ACTIONS, PLAY, ST, SUIT_MASK, VecCoinche, mask_to_bits
+from .vecenv import (A_SA0, BID, CAPOT_LEVEL, LEVEL_POINTS, N_ACTIONS, N_ACTIONS_V4, PLAY, SA, ST,
+                      SUIT_MASK, TA, VecCoinche, contract_points, mask_to_bits)
 
 PRIVATE_DIM = 64
 BASE_PUBLIC_DIM = 2 + 4 + 13 + 5 + 3 + 5 + 3 + 4 + 1 + 32 + 4 * 36 + 9 + 2 + 3 + 4 + 4 + 4
@@ -24,12 +25,24 @@ BASE_PUBLIC_DIM = 2 + 4 + 13 + 5 + 3 + 5 + 3 + 4 + 1 + 32 + 4 * 36 + 9 + 2 + 3 +
 # x 4 couleurs), « je détiens la carte maîtresse » par couleur (4), points manquants au preneur et
 # points restant à jouer (2).
 EXTRA_DIM = 16 + 4 + 2
+# Bloc v5 (option `sata`, Sans-Atout / Tout-Atout), AJOUTÉ à la fin : mode du contrat (aucun, 4 couleurs,
+# SA, TA), niveau complet (aucun, 80..240, capot), belotes annoncées par camp (moi / eux), points
+# manquants au preneur (contrat réel, capot = 162). Les blocs v1–v4 restent identiques (en SA/TA :
+# couleur « aucune », niveau plafonné à 180, atouts privés = toute la main en TA, aucun en SA), si bien
+# qu'un agent v4 voit exactement ses observations habituelles dans une partie à la couleur.
+SATA_DIM = 7 + 19 + 2 + 1
+SATA_EVENT_DIM = (N_ACTIONS - N_ACTIONS_V4) + 7
 USE_EXTRA = False  # réglé par ppo.main / analyze selon la configuration du run
+USE_SATA = False   # idem (v5)
 PUBLIC_DIM = BASE_PUBLIC_DIM  # dimension par défaut (runs v1/v2)
 
 
-def public_dim(extra: bool) -> int:
-    return BASE_PUBLIC_DIM + (EXTRA_DIM if extra else 0)
+def public_dim(extra: bool, sata: bool = False) -> int:
+    return BASE_PUBLIC_DIM + (EXTRA_DIM if extra else 0) + (SATA_DIM if sata else 0)
+
+
+def event_dim(sata: bool = False) -> int:
+    return N_ACTIONS_V4 + 4 + 5 + (SATA_EVENT_DIM if sata else 0)
 
 
 def _onehot(x: np.ndarray, n: int) -> np.ndarray:
@@ -42,18 +55,23 @@ def private_obs(env: VecCoinche, idx: np.ndarray) -> np.ndarray:
     p = env.cur[idx]
     hand = env.hands[idx, p]
     trump = env.c_suit[idx]
-    tmask = np.where(trump >= 0, SUIT_MASK[np.maximum(trump, 0)], 0)
+    tmask = np.where((trump >= 0) & (trump < 4), SUIT_MASK[np.clip(trump, 0, 3)], 0)
+    tmask = np.where(trump == TA, np.int64(0xFFFFFFFF), tmask)   # TA : toutes les cartes sont « atout »
     return np.concatenate([mask_to_bits(hand), mask_to_bits(hand & tmask)], 1).astype(np.float32)
 
 
-def public_obs(env: VecCoinche, idx: np.ndarray) -> np.ndarray:
+def public_obs(env: VecCoinche, idx: np.ndarray, extra: bool | None = None, sata: bool | None = None) -> np.ndarray:
+    extra = USE_EXTRA if extra is None else extra
+    sata = USE_SATA if sata is None else sata
     p = env.cur[idx]
     rel = lambda s: (s - p) % 4  # noqa: E731
     k = len(idx)
     phase = _onehot(np.minimum(env.phase[idx], 1), 2)
     dealer = _onehot(rel(env.dealer[idx]), 4)
-    level = _onehot(env.c_level[idx] + 1, 13)                       # aucun, 80..180, capot
-    suit = _onehot(env.c_suit[idx] + 1, 5)
+    lv = env.c_level[idx]
+    level = _onehot(np.where(lv < 0, 0, np.where(lv == CAPOT_LEVEL, 12, np.minimum(lv, 10) + 1)), 13)  # aucun, 80..180, capot
+    cs = env.c_suit[idx]
+    suit = _onehot(np.where(cs < 4, cs + 1, 0), 5)                   # SA/TA : « aucune couleur »
     has_c = env.c_team[idx] >= 0
     cteam = _onehot(np.where(has_c, 1 + ((env.c_team[idx] - p) & 1), 0), 3)   # aucun / moi / eux
     cplayer = _onehot(np.where(has_c, 1 + rel(env.c_player[idx]), 0), 5)
@@ -83,9 +101,28 @@ def public_obs(env: VecCoinche, idx: np.ndarray) -> np.ndarray:
     lead_oh[rows, lead[rows]] = 1.0
     parts = [phase, dealer, level, suit, cteam, cplayer, coinche, passes, nbids, played,
              trick.reshape(k, -1), ntr, pts, bel, leader, tlen, lead_oh]
-    if USE_EXTRA:
+    if extra:
         parts.append(extra_obs(env, idx))
+    if sata:
+        parts.append(sata_obs(env, idx))
     return np.concatenate(parts, 1)
+
+
+def sata_obs(env: VecCoinche, idx: np.ndarray) -> np.ndarray:
+    """Bloc v5 : mode (7), niveau (19), belotes annoncées moi/eux (2), points manquants au preneur (1)."""
+    p = env.cur[idx]
+    mode = _onehot(env.c_suit[idx] + 1, 7)
+    lv = env.c_level[idx]
+    level = _onehot(np.where(lv < 0, 0, np.minimum(lv, CAPOT_LEVEL) + 1), 19)
+    bp = getattr(env, "bel_pub_n", None)
+    my_t = p & 1
+    bel = np.zeros((len(idx), 2), np.float32)
+    if bp is not None:
+        bel = np.stack([bp[idx, my_t], bp[idx, 1 - my_t]], 1).astype(np.float32) / 2.0
+    amount = np.where(lv == CAPOT_LEVEL, 162, np.where(lv >= 0, contract_points(np.maximum(lv, 0)), 0))
+    ct = np.maximum(env.c_team[idx], 0)
+    need = np.where(lv >= 0, np.maximum(amount - env.trick_pts[idx, ct], 0) / 162.0, 0.0)
+    return np.concatenate([mode, level, bel, need[:, None].astype(np.float32)], 1).astype(np.float32)
 
 
 def extra_obs(env: VecCoinche, idx: np.ndarray) -> np.ndarray:
@@ -118,15 +155,24 @@ def extra_obs(env: VecCoinche, idx: np.ndarray) -> np.ndarray:
 
 
 def event_feats(env_before_actor: np.ndarray, dealer: np.ndarray, actions: np.ndarray,
-                c_suit_after: np.ndarray) -> np.ndarray:
-    """Événement public : action (83) + siège de l'acteur relatif au donneur (4) + atout courant (5)."""
-    a = _onehot(actions, N_ACTIONS)
+                c_suit_after: np.ndarray, sata: bool | None = None) -> np.ndarray:
+    """Événement public : action v1–v4 (83) + siège de l'acteur relatif au donneur (4) + atout courant (5) ;
+    v5 (`sata`) : + action SA/TA (28) + mode courant (7). Une action SA/TA laisse le bloc 83 à zéro."""
+    sata = USE_SATA if sata is None else sata
+    actions = np.asarray(actions)
+    a = _onehot(np.where(actions < N_ACTIONS_V4, actions, N_ACTIONS_V4), N_ACTIONS_V4 + 1)[:, :N_ACTIONS_V4]
     seat = _onehot((env_before_actor - dealer) % 4, 4)
-    suit = _onehot(c_suit_after + 1, 5)
-    return np.concatenate([a, seat, suit], 1)
+    cs = np.asarray(c_suit_after)
+    suit = _onehot(np.where(cs < 4, cs + 1, 0), 5)
+    parts = [a, seat, suit]
+    if sata:
+        k = N_ACTIONS - N_ACTIONS_V4
+        parts.append(_onehot(np.where(actions >= A_SA0, actions - A_SA0, k), k + 1)[:, :k])
+        parts.append(_onehot(cs + 1, 7))
+    return np.concatenate(parts, 1)
 
 
-EVENT_DIM = N_ACTIONS + 4 + 5
+EVENT_DIM = N_ACTIONS_V4 + 4 + 5   # v1–v4 ; voir event_dim(sata)
 
 
 def all_hands_rel(env: VecCoinche, idx: np.ndarray) -> np.ndarray:

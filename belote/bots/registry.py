@@ -189,7 +189,7 @@ BOT_REGISTRY: dict[str, dict] = {
         "avatars": _NEURO_PORTRAITS,
         "version": "v1",
         "author": "Zach",
-        "description": "Réseau de neurones appris seul en jouant contre lui-même (aucune règle écrite) : enchères et jeu de la carte à la couleur. Les donnes Sans Atout / Tout Atout sont confiées à de Belote v3.",
+        "description": "Coinche souvent, contrats plutôt modestes ; à la couleur uniquement (SA/TA : de Belote v3).",
         "level": 5,
         "names": ["Ada", "Alan", "Grace", "Kurt"],
         "factory": lambda seat, name: _neuro_bot_v1(seat, name),
@@ -201,10 +201,22 @@ BOT_REGISTRY: dict[str, dict] = {
         "avatars": _NEURO_PORTRAITS,
         "version": "v2",
         "author": "Zach",
-        "description": "Réseau v4 entraîné avec un enseignant double-dummy pour le jeu de la carte (meilleur agent du grand benchmark) : enchères et jeu de la carte à la couleur. Les donnes Sans Atout / Tout Atout sont confiées à de Belote v3.",
+        "description": "Contrats plus hauts, coinche presque jamais ; à la couleur uniquement (SA/TA : de Belote v3).",
         "level": 5,
         "names": ["Ada", "Alan", "Grace", "Kurt"],
         "factory": lambda seat, name: _neuro_bot_v2(seat, name),
+    },
+    "neuro_v3": {
+        "label": "Neuro v3",
+        "family": "Neuro",
+        "theme": "Machines",
+        "avatars": _NEURO_PORTRAITS,
+        "version": "v3",
+        "author": "Zach",
+        "description": "Joue souvent Tout Atout et coinche beaucoup ; gère couleur, SA et TA.",
+        "level": 5,
+        "names": ["Ada", "Alan", "Grace", "Kurt"],
+        "factory": lambda seat, name: _neuro_bot_v3(seat, name),
     },
 }
 
@@ -274,6 +286,11 @@ def _neuro_bot_v1(seat: int, name: str) -> Player:
 def _neuro_bot_v2(seat: int, name: str) -> Player:
     from .neuro.bot import WEIGHTS_V2, NeuroBot
     return NeuroBot(seat, name=name, weights=WEIGHTS_V2)
+
+
+def _neuro_bot_v3(seat: int, name: str) -> Player:
+    from .neuro.bot import WEIGHTS_V3, NeuroBot
+    return NeuroBot(seat, name=name, weights=WEIGHTS_V3)
 
 
 # --- API publique ------------------------------------------------------------
