@@ -13,8 +13,10 @@ appareil.
   Supabase est en panne, le jeu continue normalement.
 - **Connecté** : boutons **Se connecter** / **Créer un compte** en haut à
   droite de l'accueil, puis **Profil** et **Déconnexion**. Le prénom est
-  pré-rempli ; les statistiques principales apparaissent sur l'accueil et
-  l'historique est intégré à la fiche **Profil**.
+  pré-rempli ; les statistiques principales et les 5 dernières parties
+  apparaissent sur l'accueil, avec un bouton vers l'écran **Historique**.
+  La fiche **Profil** ne contient plus que les statistiques détaillées ;
+  l'historique complet est consultable sur son écran dédié.
 
 Fichiers concernés : `auth.js` (identique dans les deux frontends),
 `index.html`, `style.css`, `server.py`, `game_session.py`, `supabase/setup.sql`.
@@ -142,19 +144,25 @@ node --check auth.js
 | --- | --- | --- |
 | Jouer, créer/rejoindre un salon | oui | oui |
 | Prénom mémorisé d'une visite à l'autre | non | oui (et réutilisé comme prénom de jeu) |
-| Parties terminées enregistrées | oui (anonymes, non consultables) | oui — dans **Profil** |
+| Parties terminées enregistrées | oui (anonymes, non consultables) | oui — écran **Historique** |
 | Parties invité rattachées au compte à la connexion | — | oui (même appareil) |
 | Compte consultable depuis un autre appareil | — | oui |
 
 Une ligne est écrite à la fin de chaque partie (`game_id` unique par partie,
 anti-doublon) : date, salon, score cible, nombre de donnes, scores des équipes
 A/B, vainqueur, siège et équipe du joueur, prénoms des quatre joueurs.
+`game_data.deals` conserve le détail de chaque donne terminée : le donneur et
+le premier joueur, l'historique complet des enchères (`bidding_history` avec
+siège, libellé, type, montant, couleur/mode, Capot), le contrat avec son état
+de coinche, les mains initiales triées, les 8 plis avec les cartes jouées, les
+points cumulés et le résumé exact du résultat. Les parties enregistrées avant
+l'ajout de l'historique des enchères n'affichent pas celles-ci dans le détail.
 
-## Fiche de profil et statistiques
+## Fiche de profil, statistiques et historique
 
 Le bouton **Profil** n'apparaît que pour un compte connecté (jamais en invité).
-Il ouvre une fiche calculée sur **toutes** les parties du compte, avec les 50
-plus récentes affichées dans l'historique :
+Il ouvre une fiche calculée sur **toutes** les parties du compte, avec les
+seules statistiques détaillées (plus d'historique dans cette fiche) :
 
 - parties jouées, victoires, taux de victoire ;
 - points marqués, points adverses et différentiel (somme des scores finaux des
@@ -163,8 +171,17 @@ plus récentes affichées dans l'historique :
 - réussite des contrats pris par mon équipe, par montant (80 à 180, Capot),
   avec la part comme preneur (moi seul au contrat) ;
 - coinches posées (et nombre de contrats fait chuter) et subies (et nombre de
-  contrats tenus) ;
-- l'historique des parties (50 plus récentes).
+  contrats tenus).
+
+Sur l'accueil, le tableau de bord affiche les statistiques principales puis les
+5 dernières parties ; chaque ligne est cliquable. Le bouton
+**Voir tout l'historique** ouvre l'écran dédié, qui liste toutes les parties du
+compte (chaque ligne est cliquable). Le détail d'une partie permet de choisir
+une manche (donne), d'afficher l'historique des enchères, le contrat et le
+résultat de la donne, puis de rejouer les 8 plis comme dans le récapitulatif
+(mains restantes et cartes jouées, navigation pli par pli). Aucune règle de
+score n'est recalculée dans `auth.js` : il affiche les résumés et les scores
+enregistrés par le serveur.
 
 À la fin de chaque donne, le serveur ajoute à `completed_deals` un résumé
 `result` calculé par `belote/scoring.py` (`_deal_result_summary` dans
@@ -172,12 +189,14 @@ plus récentes affichées dans l'historique :
 coinche et équipe qui l'a posée, contrat réussi ou chuté, points de la donne,
 score final des deux équipes, plis gagnés. `auth.js` en recopie la liste dans
 `game_data.deal_summaries` ; la fiche lit ce champ sans télécharger les mains
-ni les plis, et ne recalcule aucune règle de score. Aucune migration n'est
-nécessaire (`game_data` est du JSONB).
+ni les plis. L'écran **Historique** charge `game_data` uniquement à l'ouverture
+d'une partie. Aucune migration n'est nécessaire (`game_data` est du JSONB).
 
 Les parties enregistrées **avant** l'ajout de ce résumé comptent pour les
 parties, victoires, points et scores cibles, mais pas pour les statistiques de
-contrats ni de coinches.
+contrats ni de coinches. Celles enregistrées avant l'ajout de
+`bidding_history` dans `completed_deals` restent consultables (mains et plis)
+mais signalent que l'historique des enchères n'a pas été enregistré.
 
 ## Sécurité
 
@@ -223,4 +242,4 @@ son `user_id`, son prénom vient de Google.
 | « Historique non installé : lance supabase/setup.sql » | Le SQL n'a pas été exécuté, ou dans un autre projet. |
 | « Email non confirmé » | Confirmation activée : cliquer sur le lien reçu. Voir **Authentication → Logs** si le mail n'arrive pas. |
 | Lien de confirmation / réinitialisation refusé | Origine absente des **Redirect URLs** (étape 1). |
-| Aucune ligne dans le **Profil** | Le joueur était invité, ou la partie n'est pas terminée (une ligne est écrite à la fin de la partie uniquement). |
+| Aucune partie dans l'écran **Historique** | Le joueur était invité, ou la partie n'est pas terminée (une ligne est écrite à la fin de la partie uniquement). |

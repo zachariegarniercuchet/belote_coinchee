@@ -362,10 +362,6 @@ class Room:
                     return key
             return None
 
-    def players_ready(self) -> bool:
-        with self.lock:
-            return all(self.seats[p].occupied for p in PLAYER_SEATS)
-
 
 class RoomManager:
     def __init__(self):

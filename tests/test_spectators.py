@@ -89,6 +89,7 @@ class SpectatorTests(unittest.TestCase):
                 announcing = last_state(eve)
                 self.assertEqual(announcing["your_seat"], "spectator")
                 self.assertEqual(announcing["pending_takeovers"], {"2": "Ève"})
+                first_seq = announcing["state_seq"]
 
                 # Le siège promis est refusé à un autre visiteur.
                 frank = connect("Frank", public_code)
@@ -105,8 +106,11 @@ class SpectatorTests(unittest.TestCase):
                 self.assertNotIn(2, session.bot_profiles)
                 self.assertEqual(room.spectator_count(), 1)  # Frank est toujours là
                 session.broadcast()
-                self.assertEqual(last_state(eve)["your_seat"], 2)
-                self.assertEqual(last_state(frank)["your_seat"], "spectator")
+                eve_state = last_state(eve)
+                frank_state = last_state(frank)
+                self.assertEqual(eve_state["your_seat"], 2)
+                self.assertEqual(frank_state["your_seat"], "spectator")
+                self.assertGreater(eve_state["state_seq"], first_seq)
 
                 # Pendant une donne, aucune reprise n'est acceptée.
                 frank.emit("request_takeover", {"code": public_code, "seat": 3})

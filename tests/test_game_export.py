@@ -26,7 +26,7 @@ class GameExportTests(unittest.TestCase):
                 code = next(m["args"][0]["code"] for m in client.get_received()
                             if m["name"] == "room_created")
                 room = server.rooms.get(code)
-                session = GameSession(room, 5000, bot_ids={seat: "random" for seat in range(4)})
+                session = GameSession(room, 5000, bot_ids={seat: "spark_v1" for seat in range(4)})
                 room.game_session = session
                 session.sleep = Mock()
                 session.game.rng = random.Random(17)
@@ -63,13 +63,26 @@ class GameExportTests(unittest.TestCase):
 
                 # The profile sheet reads this compact per-deal summary.
                 session.ctx.phase = "donne_end"
-                summary = session._build_common()["completed_deals"][0]["result"]
+                review = session._build_common()["completed_deals"][0]
+                summary = review["result"]
                 coinched = session.game.donne_logs[1].result
                 self.assertEqual(summary["coinche"], "SURCOINCHE")
                 self.assertEqual(summary["coinche_by_team"], 1)
                 self.assertEqual(summary["success"], coinched.contract_reached)
                 self.assertEqual(summary["scores"],
                                  {str(t): coinched.final_scores[t] for t in (0, 1)})
+                # Full replay history (auction + dealer + coinche) travels with
+                # each completed deal so it can be stored in game_data.deals.
+                self.assertEqual(review["dealer"], session.game.donne_logs[1].dealer)
+                self.assertEqual(review["first_player"], (review["dealer"] + 1) % 4)
+                self.assertEqual([entry["type"] for entry in review["bidding_history"]],
+                                 ["ENCHERE", "COINCHE", "SURCOINCHE"])
+                first_bid = review["bidding_history"][0]
+                self.assertEqual((first_bid["points"], first_bid["suit"], first_bid["symbol"],
+                                  first_bid["is_capot"]),
+                                 (80, "PIQUE", Suit.PIQUE.symbol(), False))
+                self.assertEqual(review["contract"]["coinche_state"], "SURCOINCHE")
+                self.assertEqual(review["contract"]["team"], session.game.donne_logs[1].contract.team)
                 session.ctx.phase = "bidding"
 
                 response = export()
@@ -91,7 +104,7 @@ class GameExportTests(unittest.TestCase):
 
                 deck = {card_id(card): card for card in full_deck()}
                 for deal in data["deals"]:
-                    self.assertEqual(deal["players"]["0"]["bot_id"], "random")
+                    self.assertEqual(deal["players"]["0"]["bot_id"], "spark_v1")
                     remaining = {int(seat): [deck[cid] for cid in cards]
                                  for seat, cards in deal["initial_hands"].items()}
                     self.assertEqual(len({c for hand in remaining.values() for c in hand}), 32)

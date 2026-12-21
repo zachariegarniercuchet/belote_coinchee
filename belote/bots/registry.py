@@ -41,8 +41,12 @@ DEFAULT_BOT_ID = "spark_v3"
 _WEST_PORTRAITS = ["west-buck.png", "west-daisy.png", "west-hank.png", "west-bonnie.png"]
 _BOHEME_PORTRAITS = ["boheme-basile.png", "boheme-alma.png", "boheme-marceau.png", "boheme-suzon.png"]
 _BELOTE_PORTRAITS = ["belote-charles.png", "belote-alienor.png", "belote-octave.png", "belote-apolline.png"]
+_BROOKLYN_PORTRAITS = ["brooklyn-miles.png", "brooklyn-nora.png", "brooklyn-eli.png", "brooklyn-maya.png"]
+_NEURO_PORTRAITS = ["neuro-ada.png", "neuro-alan.png", "neuro-grace.png", "neuro-kurt.png"]
 
-BOT_REGISTRY: dict[str, dict] = {
+# Bots archivés : retirés du catalogue public et du sélecteur, mais leur code et
+# leurs métadonnées restent disponibles pour l'historique ou un benchmark.
+ARCHIVED_BOTS: dict[str, dict] = {
     "random": {
         "label": "West v1",
         "family": "West",
@@ -67,6 +71,9 @@ BOT_REGISTRY: dict[str, dict] = {
         "names": ["Basile", "Alma", "Marceau", "Suzon"],
         "factory": lambda seat, name: _heuristic_bot(seat, name),
     },
+}
+
+BOT_REGISTRY: dict[str, dict] = {
     "spark": {
         "label": "de Belote v0",
         "family": "de Belote",
@@ -119,7 +126,7 @@ BOT_REGISTRY: dict[str, dict] = {
         "label": "Brooklyn v1",
         "family": "Brooklyn",
         "theme": "New-Yorkais",
-        "avatars": [None, None, None, None],
+        "avatars": _BROOKLYN_PORTRAITS,
         "version": "v1",
         "author": "David",
         "description": "À une couleur : Règles de David : chasse en attaque, prend du plus petit atout gagnant et encaisse les cartes de valeur hors atout. Enchères héritées de Spark. SA/TA : contrôles, cartes récupérables et soutien sans recompter les crédits.",
@@ -131,7 +138,7 @@ BOT_REGISTRY: dict[str, dict] = {
         "label": "Brooklyn v2",
         "family": "Brooklyn",
         "theme": "New-Yorkais",
-        "avatars": [None, None, None, None],
+        "avatars": _BROOKLYN_PORTRAITS,
         "version": "v2",
         "author": "David",
         "description": "À une couleur : Au moins trois atouts avec valet/neuf et un as hors atout ou deux dix seconds. Base 80, +10 pour J+9 et par as supplémentaire ; belote dès l'entrée, changements de couleur et soutien du partenaire. Jeu de carte Brooklyn. SA/TA : contrôles, cartes récupérables et soutien sans recompter les crédits.",
@@ -143,7 +150,7 @@ BOT_REGISTRY: dict[str, dict] = {
         "label": "Brooklyn v3",
         "family": "Brooklyn",
         "theme": "New-Yorkais",
-        "avatars": [None, None, None, None],
+        "avatars": _BROOKLYN_PORTRAITS,
         "version": "v3",
         "author": "David",
         "description": "À une couleur : Évalue les cartes récupérables ; ouvre dès 80. Soutien : +10 par valet/neuf et as hors atout, +20 de belote, une seule fois. Entame atout même singleton pour lancer la chasse ou retourner la couleur du partenaire. SA/TA : contrôles, cartes récupérables et soutien sans recompter les crédits.",
@@ -155,7 +162,7 @@ BOT_REGISTRY: dict[str, dict] = {
         "label": "Brooklyn v4",
         "family": "Brooklyn",
         "theme": "New-Yorkais",
-        "avatars": [None, None, None, None],
+        "avatars": _BROOKLYN_PORTRAITS,
         "version": "v4",
         "author": "David",
         "description": "À une couleur : Enchères de v3. Lance l'atout même singleton, puis garde le dernier sauf pour revenir au partenaire ouvreur. Sur atout demandé en attaque : plus gros gagnant sûr en 2e/3e position, sinon plus petit gagnant ; préserve son maître en dernière. En défense : préserve son maître à toute position. Petite coupe en attaque ; coupe défensive inchangée. SA/TA : contrôles, cartes récupérables et soutien sans recompter les crédits.",
@@ -167,7 +174,7 @@ BOT_REGISTRY: dict[str, dict] = {
         "label": "Brooklyn v5",
         "family": "Brooklyn",
         "theme": "New-Yorkais",
-        "avatars": [None, None, None, None],
+        "avatars": _BROOKLYN_PORTRAITS,
         "version": "v5",
         "author": "David",
         "description": "Ouvertures à une couleur et SA de v4. À TA, exige du jeu hors belote ; sans trois valets ni quatre cartes immédiatement maîtresses, plafonne à 80. Soutien sans recompter les annonces propres précédentes : les as sont déjà décrits à une couleur/SA, les J/9 et belotes à TA. Après changement de couleur du partenaire, compter seulement les J/9 et belote du nouvel atout encore non décrits. Au jeu : après un tour de chasse, garde le dernier atout face à au plus deux atouts adverses possibles, même si le partenaire a ouvert la couleur. Respecte le partenaire gagnant, évite les coupes volontaires avant le dernier joueur ; en dernière position en défense, charge les points exposés même en surprenant. En défense à une couleur, garde un dix accompagné hors atout si la prise est incertaine avant le dernier joueur. Préserve as et maîtres. Soutien SA/TA sans recompter les crédits ; jeu TA inchangé.",
@@ -179,13 +186,37 @@ BOT_REGISTRY: dict[str, dict] = {
         "label": "Neuro v1",
         "family": "Neuro",
         "theme": "Machines",
-        "avatars": [None, None, None, None],
+        "avatars": _NEURO_PORTRAITS,
         "version": "v1",
         "author": "Zach",
-        "description": "Réseau de neurones appris seul en jouant contre lui-même (aucune règle écrite) : enchères et jeu de la carte à la couleur. Les donnes Sans Atout / Tout Atout sont confiées à de Belote v3.",
+        "description": "Coinche souvent, contrats plutôt modestes ; à la couleur uniquement (SA/TA : de Belote v3).",
         "level": 5,
         "names": ["Ada", "Alan", "Grace", "Kurt"],
         "factory": lambda seat, name: _neuro_bot_v1(seat, name),
+    },
+    "neuro_v2": {
+        "label": "Neuro v2",
+        "family": "Neuro",
+        "theme": "Machines",
+        "avatars": _NEURO_PORTRAITS,
+        "version": "v2",
+        "author": "Zach",
+        "description": "Contrats plus hauts, coinche presque jamais ; à la couleur uniquement (SA/TA : de Belote v3).",
+        "level": 5,
+        "names": ["Ada", "Alan", "Grace", "Kurt"],
+        "factory": lambda seat, name: _neuro_bot_v2(seat, name),
+    },
+    "neuro_v3": {
+        "label": "Neuro v3",
+        "family": "Neuro",
+        "theme": "Machines",
+        "avatars": _NEURO_PORTRAITS,
+        "version": "v3",
+        "author": "Zach",
+        "description": "Joue souvent Tout Atout et coinche beaucoup ; gère couleur, SA et TA.",
+        "level": 5,
+        "names": ["Ada", "Alan", "Grace", "Kurt"],
+        "factory": lambda seat, name: _neuro_bot_v3(seat, name),
     },
 }
 
@@ -250,6 +281,16 @@ def _brooklyn_bot_v5(seat: int, name: str) -> Player:
 def _neuro_bot_v1(seat: int, name: str) -> Player:
     from .neuro.bot import NeuroBot  # importe numpy : seulement à la création du bot
     return NeuroBot(seat, name=name)
+
+
+def _neuro_bot_v2(seat: int, name: str) -> Player:
+    from .neuro.bot import WEIGHTS_V2, NeuroBot
+    return NeuroBot(seat, name=name, weights=WEIGHTS_V2)
+
+
+def _neuro_bot_v3(seat: int, name: str) -> Player:
+    from .neuro.bot import WEIGHTS_V3, NeuroBot
+    return NeuroBot(seat, name=name, weights=WEIGHTS_V3)
 
 
 # --- API publique ------------------------------------------------------------

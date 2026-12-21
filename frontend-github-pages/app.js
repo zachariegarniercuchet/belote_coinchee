@@ -66,6 +66,8 @@
   } catch (err) { /* stockage illisible : on reste sur l'accueil */ }
   let lastLobbyState = null;
   let lastRenderedState = null;
+  let lastStateGameId = null;
+  let lastStateSeq = -1;
   let dismissedDonneNumber = null;
   let recapState = null;
   let recapDonneNumber = null;
@@ -156,9 +158,22 @@
     socket.emit("list_public_rooms", {});
   }
 
+  function playerName() {
+    const input = document.getElementById("join-name");
+    return input ? input.value.trim() : "";
+  }
+
+  function syncPublicJoinButtons() {
+    const enabled = !!playerName();
+    document.querySelectorAll(".public-room-join").forEach(button => {
+      button.disabled = !enabled;
+    });
+  }
+
   function joinPublicRoom(code) {
-    const name = myName;
-    if (!name) { showToast("Entre ton prénom au début."); return; }
+    const name = playerName();
+    if (!name) { showToast("Entre ton prénom."); return; }
+    myName = name;
     roomCode = code;
     socket.emit("join_lobby", { code, name, token: clientToken() });
   }
@@ -175,8 +190,7 @@
       finished: "Partie terminée",
     };
     list.forEach(room => {
-      const row = document.createElement("button");
-      row.type = "button";
+      const row = document.createElement("div");
       row.className = "public-room";
       const code = document.createElement("span");
       code.className = "public-room-code";
@@ -190,11 +204,20 @@
         (room.created_by ? " · par " + room.created_by : "") +
         (room.spectator_count ? " · " + room.spectator_count + " spectateur" +
           (room.spectator_count > 1 ? "s" : "") : "");
-      row.append(code, phase, meta);
-      row.onclick = () => joinPublicRoom(room.code);
+      const join = document.createElement("button");
+      join.type = "button";
+      join.className = "public-room-join";
+      join.textContent = "Rejoindre";
+      join.setAttribute("aria-label", "Rejoindre le salon " + room.code);
+      join.disabled = !playerName();
+      join.onclick = () => joinPublicRoom(room.code);
+      row.append(code, phase, meta, join);
       wrap.appendChild(row);
     });
   }
+
+  ["input", "change"].forEach(ev =>
+    document.getElementById("join-name").addEventListener(ev, syncPublicJoinButtons));
 
   document.getElementById("btn-join").addEventListener("click", () => {
     const name = document.getElementById("join-name").value.trim();
@@ -493,7 +516,6 @@
     socket.emit("start_game", {
       code: roomCode,
       target_score: parseInt(document.getElementById("target-score").value, 10),
-      fill_bots: document.getElementById("fill-bots").checked,
       bots: (lastLobbyState && lastLobbyState.bot_choices) || {},
     });
   });
@@ -513,6 +535,8 @@
   function resetGameView() {
     clearRedealAnimation();
     resetBeloteBubbles();
+    lastStateGameId = null;
+    lastStateSeq = -1;
     recapState = null;
     recapDonneNumber = null;
     handReviewState = null;
@@ -1891,6 +1915,17 @@
 
   socket.on("state_update", state => {
     if (state.code !== roomCode) return;
+    if (state.game_id !== lastStateGameId) {
+      lastStateGameId = state.game_id;
+      lastStateSeq = -1;
+    }
+    if (typeof state.state_seq === "number") {
+      // Un état plus ancien (ex. ancien récapitulatif diffusé en concurrence
+      // avec le début de la donne suivante) ne doit jamais écraser l'état
+      // courant ni retirer la main affichée.
+      if (state.state_seq <= lastStateSeq) return;
+      lastStateSeq = state.state_seq;
+    }
     showScreen("screen-game");
     renderGame(state);
     // Compte connecté : enregistre la fin de partie (no-op en mode invité).

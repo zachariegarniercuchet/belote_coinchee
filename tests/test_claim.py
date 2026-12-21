@@ -312,14 +312,22 @@ class ClaimGameTests(unittest.TestCase):
         session.broadcast = Mock()
         session.dismiss_recap(0)
         self.assertEqual(set(session._build_common()["recap_pending"]), {"1", "2", "3"})
+        self.assertEqual(session.broadcast.call_count, 1)
         self.assertFalse(session._recap_closed.is_set())
         session.dismiss_recap(1)
         session.dismiss_recap(2)
         self.assertFalse(session._recap_closed.is_set())
+        self.assertEqual(session.broadcast.call_count, 3)
         session.dismiss_recap(3)
         self.assertTrue(session._recap_closed.is_set())
         self.assertEqual(session._build_common()["recap_pending"], {})
-        self.assertEqual(session.broadcast.call_count, 4)
+        # Le dernier « Prêt » ne rediffuse pas l'ancien récapitulatif (main
+        # vide) : le thread de jeu diffuse seul l'état complet de la donne
+        # suivante. Un clic tardif est ignoré sans rien rediffuser.
+        self.assertEqual(session.broadcast.call_count, 3)
+        session.dismiss_recap(3)
+        self.assertEqual(session._build_common()["recap_pending"], {})
+        self.assertEqual(session.broadcast.call_count, 3)
 
 
 if __name__ == "__main__":

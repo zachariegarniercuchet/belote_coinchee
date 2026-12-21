@@ -4,8 +4,10 @@ Architecture (dépôt de recherche `formalisme_coinche`, `src/agent/model.py`) :
 - deux vecteurs publics z (un par camp, 128) mis à jour après chaque action publique : l'événement
   est encodé (Linear + ReLU), puis le GRU du camp qui vient d'agir reçoit [événement, z de l'autre camp] ;
 - décision : tronc MLP (3 × 512, ReLU) sur [ma main, état public, z de mon camp, z adverse], puis
-  logits sur les 83 actions, masqués par les coups légaux.
-Les poids sont exportés par `scripts/export_numpy_bot.py` du dépôt de recherche.
+  logits sur les actions (83 pour v1/v2, 111 pour v3 avec SA/TA), masqués par les coups légaux.
+Les poids sont exportés par `scripts/export_numpy_bot.py` du dépôt de recherche. Les options
+`extra_feats` et `sata` sont lues dans `meta` : les blocs d'observation correspondants ne sont
+ajoutés que si le réseau a été entraîné avec.
 """
 from __future__ import annotations
 
@@ -29,6 +31,9 @@ class NeuroNet:
         self.g_bi, self.g_bh = w["gru_self.bias_ih"], w["gru_self.bias_hh"]
         self.trunk = [(w[f"trunk.{i}.weight"], w[f"trunk.{i}.bias"]) for i in (0, 2, 4)]
         self.pi_w, self.pi_b = w["pi.weight"], w["pi.bias"]
+        self.n_actions = int(self.pi_b.shape[0])
+        self.extra_feats = bool(self.meta.get("extra_feats", False))
+        self.sata = bool(self.meta.get("sata", False))
 
     def init_z(self) -> np.ndarray:
         return np.stack([self.z0, self.z0]).copy()  # (2, d) : z[camp]

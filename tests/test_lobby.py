@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from belote.bidding import Contract
-from belote.bots import DEFAULT_BOT_ID, create_bot, get_bot_name, list_bots
+from belote.bots import (ARCHIVED_BOTS, DEFAULT_BOT_ID, create_bot,
+                         get_bot_name, list_bots)
 from belote.cards import Suit
 from rooms import RoomManager
 import server
@@ -32,6 +33,8 @@ class LobbyTests(unittest.TestCase):
                 # Le même catalogue documente les versions et nomme les joueurs.
                 http = server.app.test_client()
                 catalog = http.get("/api/bots").get_json()
+                self.assertEqual({bot["family"] for bot in catalog}, {"de Belote", "Brooklyn", "Neuro"})
+                self.assertTrue(set(ARCHIVED_BOTS).isdisjoint(bot["id"] for bot in catalog))
                 portraits = set()
                 for bot_info in catalog:
                     for field in ("family", "version", "author", "description"):
@@ -46,9 +49,10 @@ class LobbyTests(unittest.TestCase):
                                                             "Octave de Belote", "Apolline de Belote"])
                     self.assertTrue(bot_info["theme"])
                     self.assertEqual(len(bot_info["avatars"]), 4)
-                    self.assertTrue(all(avatar is None for avatar in bot_info["avatars"])
-                                    or len(set(bot_info["avatars"])) == 4)
-                    portraits.update(avatar for avatar in bot_info["avatars"] if avatar)
+                    self.assertTrue(all(avatar and avatar.endswith(".png")
+                                        for avatar in bot_info["avatars"]))
+                    self.assertEqual(len(set(bot_info["avatars"])), 4)
+                    portraits.update(bot_info["avatars"])
                     # All families share the same public contract/role interface.
                     player = create_bot(bot_info["id"], 0)
                     for team in (0, 1):
@@ -141,6 +145,32 @@ class LobbyTests(unittest.TestCase):
                 for client in clients:
                     if client.is_connected():
                         client.disconnect()
+
+    def test_start_game_always_fills_empty_seats_with_bots(self):
+        """Sans case à cocher, les sièges vides sont toujours complétés par les bots."""
+        with patch.object(server, "rooms", RoomManager()), patch.object(server, "sid_info", {}):
+            client = server.socketio.test_client(server.app)
+            try:
+                client.emit("create_room", {"name": "Alice"})
+                code = next(m["args"][0]["code"] for m in client.get_received()
+                            if m["name"] == "room_created")
+                client.emit("take_seat", {"code": code, "seat": 0})
+                client.get_received()
+                fake_session = SimpleNamespace(finished=False, run=lambda: None)
+                with patch.object(server, "GameSession", return_value=fake_session) as session_cls:
+                    client.emit("start_game", {
+                        "code": code, "target_score": 500,
+                        "bots": {"1": "neuro_v1"},
+                    })
+                    session_cls.assert_called_once()
+                    room = server.rooms.get(code)
+                    self.assertIs(room.game_session, fake_session)
+                    self.assertEqual(room.bot_choices[1], "neuro_v1")
+                    received = client.get_received()
+                    self.assertTrue(any(m["name"] == "game_started" for m in received))
+                    self.assertFalse(any(m["name"] == "error_message" for m in received))
+            finally:
+                client.disconnect()
 
     def test_stale_seat_is_reclaimed_by_session_token(self):
         """Un siège dont l'ancien sid n'est pas encore expiré est repris au jeton.

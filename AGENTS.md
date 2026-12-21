@@ -108,7 +108,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `belote/scoring.py` | Belote, dix de der, capot et score d'une donne. |
 | `belote/game.py` | `Donne`, `DonneLog`, `Game`, cumul et fin de partie pour le moteur synchrone. |
 | `belote/player.py`, `belote/human_cli.py` | Interface `Player` et joueur humain en console. |
-| `belote/bots/` | Bots classiques et Spark ; catalogue/fabriques dans `registry.py`. `neuro/` : NeuroBot (`neuro_v1`), réseau appris en inférence NumPy, poids `weights/neuro_v1.npz` versionnés ; test `tests/test_neuro_bot.py`. |
+| `belote/bots/` | Bots classiques et Spark ; catalogue/fabriques dans `registry.py`. `neuro/` : NeuroBot (`neuro_v1`, `neuro_v2`, `neuro_v3`), réseaux appris en inférence NumPy, poids `weights/neuro_v1.npz`, `weights/neuro_v2.npz` et `weights/neuro_v3.npz` versionnés ; test `tests/test_neuro_bot.py`. |
 | `cli.py` | Lancement d'une partie en console, humains et bots. |
 | `server.py` | Application Flask, routes HTTP et événements Socket.IO. |
 | `extensions.py` | Instance Socket.IO partagée, mode `threading` et configuration CORS. |
@@ -320,16 +320,18 @@ Le créateur choisit ces métadonnées. Les noms publics combinent prénom et
 famille (« Charles de Belote »), sans suffixe de version pour de Belote et Brooklyn ; les
 autres familles gardent leur suffixe. Ils sont identiques dans le catalogue,
 le salon et la partie. Les versions restent dans les métadonnées et le
-sélecteur pour distinguer les moteurs. Garder les identifiants API inchangés : l'ancien
-`random` devient West v1 (cowboys), `heuristic` Bohème v1 (bobos à bonnet),
-et `spark`/`spark_v1` à `spark_v3` de Belote v0 à v3 (aristos).
-Les bots historiques ont Zach pour auteur ; la famille Brooklyn (`brooklyn_v1`)
-est de David (Miles, Nora, Eli, Maya). Brooklyn hérite des enchères de Spark,
-mais son jeu de carte est indépendant : chasse à l'atout en attaque, points
-encaissés quand le pli paraît sûr, soutien au partenaire. Ne pas modifier
-les versions existantes ni le bot par défaut en ajustant cette famille.
-Ses portraits ne sont pas encore définis : quatre `None` dans `avatars`,
-images masquées par le frontend. Les étoiles restent purement indicatives.
+sélecteur pour distinguer les moteurs. Garder les identifiants API inchangés :
+`spark`/`spark_v1` à `spark_v3` sont de Belote v0 à v3 (aristos).
+Les bots historiques ont Zach pour auteur ; la famille Brooklyn (`brooklyn_v1`
+à `brooklyn_v5`) est de David (Miles, Nora, Eli, Maya), et Neuro (`neuro_v1` à `neuro_v3`)
+est de Zach (Ada, Alan, Grace, Kurt, thème Machines). West (`random`) et
+Bohème (`heuristic`) sont archivés dans `ARCHIVED_BOTS` : leur code et leurs
+anciens portraits restent dans le dépôt, mais ils ne sont plus exposés par le
+catalogue, le sélecteur ou l'API, et un ancien id retombe sur le bot par défaut.
+Brooklyn hérite des enchères de Spark, mais son jeu de carte est indépendant :
+chasse à l'atout en attaque, points encaissés quand le pli paraît sûr, soutien
+au partenaire. Ne pas modifier les versions existantes ni le bot par défaut en
+ajustant cette famille. Les étoiles restent purement indicatives.
 Le jeu de carte partagé Brooklyn v1/v2/v3/v4 charge le partenaire avec les points
 susceptibles d'être perdus, pas simplement la carte de plus grande valeur.
 V1/v2/v3 gardent le jeu publié : en attaque, plus petit atout légal gagnant
@@ -515,16 +517,21 @@ le sélecteur et dans la fiche ⓘ. Les descriptions suivent le code réel :
 Spark/v1 à règles, v2 à simulations, v3 avec contraintes d'enchères et
 résolution exacte de chaque répartition simulée en fin de donne.
 
-Les 12 portraits originaux sont dans `frontend-github-pages/assets/bots/`,
-avec leurs prompts de génération. Une famille partage ses quatre portraits
-entre versions ; les identifiants de moteurs ne changent pas. Flask sert
-uniquement les fichiers référencés par le catalogue via `/assets/bots/<fichier>`
+Les 20 portraits (12 historiques, dont ceux de West et Bohème archivés, plus
+4 Brooklyn et 4 Neuro) sont dans `frontend-github-pages/assets/bots/`, avec
+leurs prompts ou paramètres de génération dans `prompts.json`. Une famille
+partage ses quatre portraits entre versions ; les identifiants de moteurs ne
+changent pas. Flask sert uniquement les fichiers référencés par le catalogue
+actif via `/assets/bots/<fichier>`
 (cache 24 h). La copie statique dispose des mêmes fichiers et peut charger
 les portraits sur son backend configuré. `GameSession.bot_profiles` fournit
 un profil par siège bot uniquement ; ne pas inférer les avatars des prénoms.
 Conserver les éléments images entre mises à jour identiques comme les bulles.
-Le salon utilise uniquement le sélecteur natif ; conserver les portraits des
-bots dans le salon, à table et dans la fiche ⓘ, sans galerie de sélection.
+Le salon utilise uniquement le sélecteur natif, sans case « compléter avec des
+bots » : les sièges vides sont toujours remplis par les bots sélectionnés au
+démarrage (`start_game` ne lit plus de drapeau `fill_bots`). Conserver les
+portraits des bots dans le salon, à table et dans la fiche ⓘ, sans galerie de
+sélection.
 Portraits au-dessus du nom : 48 px dans le salon, 22–30 px à table, 18 px en
 paysage compact ; coins très légèrement arrondis (4 px), jamais en cercle.
 Pas de photos de profil pour les joueurs humains à ce stade.
@@ -833,8 +840,10 @@ et **Créer un compte** en haut à droite ; la modale propose aussi
 **Mot de passe oublié** (lien email, puis écran « Nouveau mot de passe »).
 Une session reste ouverte d'une visite à l'autre, le prénom du compte
 pré-remplit les champs de jeu, et les comptes connectés voient leurs
-statistiques principales sur l'accueil ainsi que **Profil** et
-**Déconnexion**. Le profil inclut les statistiques détaillées et l'historique.
+statistiques principales sur l'accueil, les 5 dernières parties cliquables et
+un bouton vers l'écran **Historique** dédié (toutes les parties, détail des
+enchères et rejeu des 8 plis par donne) ainsi que **Profil** et
+**Déconnexion**. Le profil n'affiche plus que les statistiques détaillées.
 Chaque partie terminée insère une ligne dans
 `game_history` (clé anti-doublon `game_id` diffusée par `GameSession`) :
 aucune écriture n'a lieu en mode invité. L'inscription est ouverte ; la
@@ -1006,3 +1015,118 @@ vérifie deux donnes passées, le donneur suivant, les phases, scores et états 
   second onglet portant le même jeton qui reprend le siège alors que la
   première connexion est encore vivante, « Quitter le salon » qui retourne
   à l'accueil en effaçant le salon mais pas le jeton, aucune erreur JS.
+
+## Mise à jour du 19 décembre 2026 — sièges vides, catalogue de bots et portraits
+
+- La case « Compléter les sièges vides avec les bots sélectionnés » a disparu
+  des deux frontends. `start_game` ne lit plus de drapeau `fill_bots` et
+  `GameSession` complète toujours les sièges vides avec les bots choisis dans
+  le salon ; `Room.players_ready()` et le message d'erreur associé ont été
+  retirés.
+- West (`random`) et Bohème (`heuristic`) sont archivés dans `ARCHIVED_BOTS` :
+  ils restent dans `classic.py` et leurs portraits restent sur disque, mais ne
+  figurent plus dans `/api/bots`, le sélecteur ou la CLI. Le catalogue actif se
+  limite à de Belote, Brooklyn et Neuro.
+- Portraits ajoutés pour Brooklyn (`brooklyn-miles/nora/eli/maya.png`, style
+  DiceBear Adventurer, CC BY 4.0 Lisa Wischofsky) et Neuro
+  (`neuro-ada/alan/grace/kurt.png`, style DiceBear Bottts, Pablo Stanley),
+  documentés dans `frontend-github-pages/assets/bots/README.md` et
+  `prompts.json`.
+- Tests : `test_lobby.py` (3, dont le démarrage sans case et la présence des
+  portraits), `test_game_export.py`, `test_declaration.py`,
+  `test_time_control.py`, `test_autoplay.py`, `test_claim.py`,
+  `test_hand_order.py`, `test_spectators.py`, `test_neuro_bot.py`,
+  `test_supabase_config.py`, `test_room_links.py` — OK ; `test_rules.py`
+  18/0 ; `test_card_play_rules.py` 17/0 ; `node --check` OK sur les quatre
+  fichiers JS. Vérification navigateur non faite ; la page servie et les routes
+  d'images ont été contrôlées avec le client de test Flask.
+
+## Mise à jour du 19 décembre 2026 — début de donne après récapitulatif
+
+- Bug intermittent signalé : après le récapitulatif de fin de donne, la donne
+  suivante démarre parfois sans afficher la main. Cause identifiée : le dernier
+  `dismiss_recap` diffusait encore l'état `donne_end` (main vide) depuis le
+  thread Socket.IO pendant que le thread de jeu diffusait déjà la nouvelle
+  donne ; l'ancien état pouvait arriver en dernier et effacer les cartes.
+- Correctif serveur : `GameSession.dismiss_recap` ne diffuse plus quand tous
+  les sièges sont prêts (le thread de jeu diffuse seul la donne suivante), gèle
+  les validations une fois prêt pour ignorer un clic tardif, et `broadcast()`
+  est sérialisé par `_broadcast_lock` avec un `state_seq` croissant dans chaque
+  état.
+- Correctif client (les deux `app.js`) : `state_update` ignore un état plus
+  ancien que le dernier appliqué pour la même partie (`game_id`), ce qui empêche
+  toute diffusion concurrente de retirer la main affichée.
+- Tests : `test_claim.py` (le dernier « Prêt » ne rediffuse plus l'ancien
+  récapitulatif et un clic tardif est ignoré), `test_spectators.py`
+  (`state_seq` croissant), `test_autoplay.py`, `test_game_export.py`,
+  `test_lobby.py`, `test_time_control.py`, `test_hand_order.py`,
+  `test_room_links.py` — OK ; `node --check` OK sur les quatre fichiers JS.
+  Vérification navigateur non faite pour ce correctif.
+
+## Mise à jour du 19 décembre 2026 — Neuro v2 (agent v4)
+
+- Ajout du meilleur agent v4 du dépôt de recherche `formalisme_coinche`
+  (`v4_teach_scratch`, 7432 itérations, enseignant double-dummy pour le jeu de
+  la carte) comme **nouveau** bot `neuro_v2` (« Neuro v2 »), sans modifier
+  `neuro_v1`. Poids NumPy exportés dans `belote/bots/weights/neuro_v2.npz`
+  (3,8 Mo, sans torch) et versionnés pour Render ; `NeuroBot` accepte
+  désormais un paramètre `weights` (`WEIGHTS_V2`). Les donnes Sans Atout /
+  Tout Atout restent confiées à de Belote v3.
+- Choix du modèle : `v4_teach_scratch` est n°1 du grand benchmark duplicate
+  (`experiments/results/bench/REPORT.md`, +72,7 contre +70,6 pour
+  `v4_teach_w3`) et nettement devant contre les bots du groupe (+96,6 contre
+  +85,0 face à `spark_v3` ; +104,7 contre +90,9 face à `brooklyn_v4`) ;
+  `v4_teach_w3` n'est que +1,38 devant en face-à-face et coinche, alors que
+  `v4_teach_scratch` ne coinche jamais.
+- Parité vérifiée entre l'inférence NumPy `neuro_v2` et le checkpoint PyTorch
+  v4 sur 60 donnes (120 tables, contre Spark v3) : 60/60 identiques,
+  0 repli.
+- Tests : `test_neuro_bot.py` (les deux versions `neuro_v1`/`neuro_v2`,
+  SA/TA et replis), `test_lobby.py`, `test_rules.py` 18/0,
+  `test_card_play_rules.py` 17/0 — OK. `/api/bots` contrôlé avec le client
+  de test Flask : 11 bots dont `neuro_v1` et `neuro_v2`. Vérification
+  navigateur non faite.
+
+## Mise à jour du 19 décembre 2026 — rejoindre un salon public depuis l'annuaire
+
+- Chaque ligne de `public_rooms` affiche désormais un bouton visible
+  « Rejoindre » (`joinPublicRoom`) au lieu de rendre toute la ligne cliquable.
+  Il rejoint sans saisir de code, en utilisant le prénom du champ
+  `join-name` de l'onglet « Rejoindre ».
+- Le bouton est désactivé tant que ce prénom est vide ; la saisie le réactive
+  (`input`/`change`), y compris après le préremplissage du compte par
+  `auth.js` (qui émet un événement `input`). Les deux frontends portent le
+  même comportement et le même style clair/sombre.
+- Vérification navigateur **faite** (Chromium local) : bouton présent,
+  désactivé sans prénom, activé après saisie, clic menant au bon salon sans
+  renseigner le code ; `node --check` OK sur les quatre fichiers JS.
+
+## Mise à jour du 21 décembre 2026 — Neuro v3 (agent v5, SA/TA)
+
+- Ajout du meilleur agent v5 du dépôt de recherche `formalisme_coinche`
+  (`v5n_scr_a`, 6844 itérations, round 2 « naturel », n°1 de l'arène v5)
+  comme **nouveau** bot `neuro_v3` (« Neuro v3 »), sans modifier `neuro_v1`
+  ni `neuro_v2`. Poids NumPy exportés dans `belote/bots/weights/neuro_v3.npz`
+  (4,0 Mo, sans torch) et versionnés pour Render ; `NeuroBot` accepte
+  désormais `WEIGHTS_V3`. Contrairement à v1/v2, v3 gère lui-même les
+  contrats à la couleur, Sans Atout et Tout Atout.
+- `NeuroBot` lit dans `meta` les options `extra_feats`, `sata` et `n_actions`
+  (83 pour v1/v2, 111 pour v3) ; les blocs d'observation correspondants ne
+  sont ajoutés que si le réseau les attend. Les copies `vecenv.py` et
+  `features.py` sont régénérées depuis le dépôt de recherche (v5 SA/TA).
+  Les annonces de belote sont suivies dans `bel_pub_n`, y compris en TA ;
+  v1/v2 continuent de confier les donnes SA/TA à de Belote v3.
+- Descriptions des trois Neuro réécrites courtes et centrées sur le style de
+  jeu : v1 coinche souvent avec des contrats modestes, v2 monte les contrats
+  sans presque jamais coincher, v3 joue souvent Tout Atout et coinche
+  beaucoup (couleur, SA et TA).
+- Parité vérifiée : logits NumPy vs checkpoint PyTorch sur 2442 états
+  (écart max 2,3e-5) ; copies `vecenv`/`features` identiques au dépôt de
+  recherche sur 256 donnes aléatoires (avec et sans `sata`) ; rejeu décision
+  par décision de `neuro_v3` contre le miroir direct sur 25 donnes sans
+  réclamation (1035 décisions identiques, 0 repli) ; 120 donnes contre
+  `brooklyn_v4` avec 37 contrats SA/TA et 0 repli.
+- Tests : `test_neuro_bot.py` (v1/v2/v3, SA/TA et replis), `test_lobby.py`,
+  `test_rules.py` 18/0, `test_card_play_rules.py` 17/0 — OK. `/api/bots`
+  contrôlé avec le client de test Flask : 12 bots dont `neuro_v3`.
+  Vérification navigateur non faite.

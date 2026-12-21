@@ -73,6 +73,95 @@
       "name": "boheme-suzon",
       "prompt": "Use case: stylized-concept. Asset: one square profile portrait for a humorous French belote bot. Image 1 is a STYLE REFERENCE ONLY: keep the same bold clean outlines, expressive oversized face, crisp warm 2D cel shading and polished cartoon finish, but create the different new character below, not the same person. Head and shoulders, centered, looking toward viewer, face readable at 32px. Entire hat/head must fit with 10% margin. Plain muted sage-teal backdrop. No hands, cards, scenery, text, letters, logos or watermark. Original character, not a copy of an existing game's character. Subject: Suzon Bohème, a witty adult hipster woman with wavy blonde hair, oversized round amber glasses, a lavender knit beanie, burgundy scarf and a forest-green jacket. One eyebrow lifted and a cheeky smile. Clearly a modern casual outfit.",
       "file": "boheme-suzon.png"
+    },
+    {
+      "key": "brooklyn-miles",
+      "name": "brooklyn-miles",
+      "generator": "DiceBear HTTP API 9.x",
+      "style": "adventurer",
+      "seed": "brooklyn5",
+      "backgroundColor": "c9924a",
+      "credit": "Adventurer by Lisa Wischofsky, CC BY 4.0 (https://www.dicebear.com/styles/adventurer/)",
+      "url": "https://api.dicebear.com/9.x/adventurer/png?seed=brooklyn5&size=512&backgroundColor=c9924a",
+      "file": "brooklyn-miles.png"
+    },
+    {
+      "key": "brooklyn-nora",
+      "name": "brooklyn-nora",
+      "generator": "DiceBear HTTP API 9.x",
+      "style": "adventurer",
+      "seed": "brooklyn4",
+      "backgroundColor": "c9924a",
+      "credit": "Adventurer by Lisa Wischofsky, CC BY 4.0 (https://www.dicebear.com/styles/adventurer/)",
+      "url": "https://api.dicebear.com/9.x/adventurer/png?seed=brooklyn4&size=512&backgroundColor=c9924a",
+      "file": "brooklyn-nora.png"
+    },
+    {
+      "key": "brooklyn-eli",
+      "name": "brooklyn-eli",
+      "generator": "DiceBear HTTP API 9.x",
+      "style": "adventurer",
+      "seed": "brooklyn2",
+      "backgroundColor": "c9924a",
+      "credit": "Adventurer by Lisa Wischofsky, CC BY 4.0 (https://www.dicebear.com/styles/adventurer/)",
+      "url": "https://api.dicebear.com/9.x/adventurer/png?seed=brooklyn2&size=512&backgroundColor=c9924a",
+      "file": "brooklyn-eli.png"
+    },
+    {
+      "key": "brooklyn-maya",
+      "name": "brooklyn-maya",
+      "generator": "DiceBear HTTP API 9.x",
+      "style": "adventurer",
+      "seed": "brooklyn10",
+      "backgroundColor": "c9924a",
+      "credit": "Adventurer by Lisa Wischofsky, CC BY 4.0 (https://www.dicebear.com/styles/adventurer/)",
+      "url": "https://api.dicebear.com/9.x/adventurer/png?seed=brooklyn10&size=512&backgroundColor=c9924a",
+      "file": "brooklyn-maya.png"
+    },
+    {
+      "key": "neuro-ada",
+      "name": "neuro-ada",
+      "generator": "DiceBear HTTP API 9.x",
+      "style": "bottts",
+      "seed": "Ada",
+      "backgroundColor": "6f9aa3",
+      "credit": "Bottts by Pablo Stanley, free for personal and commercial use (https://www.dicebear.com/styles/bottts/)",
+      "url": "https://api.dicebear.com/9.x/bottts/png?seed=Ada&size=512&backgroundColor=6f9aa3",
+      "file": "neuro-ada.png"
+    },
+    {
+      "key": "neuro-alan",
+      "name": "neuro-alan",
+      "generator": "DiceBear HTTP API 9.x",
+      "style": "bottts",
+      "seed": "Alan",
+      "backgroundColor": "6f9aa3",
+      "credit": "Bottts by Pablo Stanley, free for personal and commercial use (https://www.dicebear.com/styles/bottts/)",
+      "url": "https://api.dicebear.com/9.x/bottts/png?seed=Alan&size=512&backgroundColor=6f9aa3",
+      "file": "neuro-alan.png"
+    },
+    {
+      "key": "neuro-grace",
+      "name": "neuro-grace",
+      "generator": "DiceBear HTTP API 9.x",
+      "style": "bottts",
+      "seed": "Grace",
+      "backgroundColor": "6f9aa3",
+      "credit": "Bottts by Pablo Stanley, free for personal and commercial use (https://www.dicebear.com/styles/bottts/)",
+      "url": "https://api.dicebear.com/9.x/bottts/png?seed=Grace&size=512&backgroundColor=6f9aa3",
+      "file": "neuro-grace.png"
+    },
+    {
+      "key": "neuro-kurt",
+      "name": "neuro-kurt",
+      "generator": "DiceBear HTTP API 9.x",
+      "style": "bottts",
+      "seed": "Kurt",
+      "backgroundColor": "6f9aa3",
+      "credit": "Bottts by Pablo Stanley, free for personal and commercial use (https://www.dicebear.com/styles/bottts/)",
+      "url": "https://api.dicebear.com/9.x/bottts/png?seed=Kurt&size=512&backgroundColor=6f9aa3",
+      "file": "neuro-kurt.png"
     }
-  ]
+  ],
+  "dicebear_notes": "Brooklyn uses DiceBear Adventurer (CC BY 4.0, Lisa Wischofsky); Neuro uses DiceBear Bottts (Pablo Stanley, free for personal and commercial use). Archived West and Bohème portraits remain in this folder but are no longer in the active catalog."
 }

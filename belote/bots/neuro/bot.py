@@ -1,8 +1,13 @@
 """NeuroBot : bot appris par renforcement (auto-jeu PPO sur donnes double-dummy), inférence NumPy.
 
-Provenance : dépôt de recherche `formalisme_coinche` (agent v3b, graine 3, 9000 itérations), poids
-exportés dans `belote/bots/weights/neuro_v1.npz`. Le réseau ne voit que sa main et les événements
-publics (enchères, cartes jouées, annonces de belote), comme un joueur humain.
+Provenance : dépôt de recherche `formalisme_coinche`.
+- `neuro_v1.npz` : agent v3b, graine 3, 9000 itérations (à la couleur uniquement) ;
+- `neuro_v2.npz` : agent v4 `v4_teach_scratch`, enseignant double-dummy pour le jeu de la carte,
+  7432 itérations (à la couleur uniquement) ;
+- `neuro_v3.npz` : agent v5 `v5n_scr_a` (round 2 naturel, 6844 itérations), enchères et jeu de la
+  carte à la couleur, en Sans Atout et en Tout Atout.
+Le réseau ne voit que sa main et les événements publics (enchères, cartes jouées, annonces de
+belote), comme un joueur humain.
 
 Fonctionnement :
 - un « miroir » (`vecenv.VecCoinche` à une partie, ne contenant QUE la main du bot) rejoue chaque
@@ -12,11 +17,12 @@ Fonctionnement :
   `notify_trick_result` (tablage compris) : aucune information cachée n'est utilisée ;
 - décision gloutonne (action la plus probable de la politique) parmi les coups légaux du moteur.
 
-Limites : le réseau ne connaît que les contrats à la couleur. Dès qu'une enchère Sans Atout / Tout
-Atout apparaît dans la donne, il ne l'annonce jamais lui-même, et la suite de la donne est confiée au
-bot par défaut du site (`registry.DEFAULT_BOT_ID`), qui reçoit toutes les notifications depuis le
-début de la donne. Même repli en cas de désynchronisation imprévue (jamais observée en test) : une
-partie en cours ne peut pas être interrompue par une erreur du réseau.
+Limites : v1 et v2 ne connaissent que les contrats à la couleur. Dès qu'une enchère Sans Atout /
+Tout Atout apparaît dans la donne, ils ne l'annoncent jamais eux-mêmes, et la suite de la donne est
+confiée au bot par défaut du site (`registry.DEFAULT_BOT_ID`), qui reçoit toutes les notifications
+depuis le début de la donne. v3 (SA/TA compris) joue toute la donne lui-même. Même repli en cas de
+désynchronisation imprévue (jamais observée en test) : une partie en cours ne peut pas être
+interrompue par une erreur du réseau.
 """
 from __future__ import annotations
 
@@ -26,16 +32,18 @@ import os
 import numpy as np
 
 from ...bidding import ActionType, CoincheState
-from ...cards import Rank, Suit
+from ...cards import ContractMode, Rank, Suit
 from ...player import Player
-from . import features
 from .features import event_feats, private_obs, public_obs
 from .net import NeuroNet
-from .vecenv import A_CAPOT0, A_CARD0, A_COINCHE, A_PASS, A_SURCOINCHE, VecCoinche
+from .vecenv import (A_CAPOT_SA, A_CAPOT_TA, A_CARD0, A_COINCHE, A_PASS, A_SA0, A_SURCOINCHE, A_TA0,
+                     VecCoinche)
 
 log = logging.getLogger(__name__)
 
 WEIGHTS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "weights", "neuro_v1.npz")
+WEIGHTS_V2 = os.path.join(os.path.dirname(os.path.dirname(__file__)), "weights", "neuro_v2.npz")
+WEIGHTS_V3 = os.path.join(os.path.dirname(os.path.dirname(__file__)), "weights", "neuro_v3.npz")
 SUITS = [Suit.PIQUE, Suit.COEUR, Suit.CARREAU, Suit.TREFLE]
 RANKS = [Rank.SEPT, Rank.HUIT, Rank.NEUF, Rank.DIX, Rank.VALET, Rank.DAME, Rank.ROI, Rank.AS]
 _NET: dict[str, NeuroNet] = {}
@@ -45,7 +53,6 @@ def load_net(path: str = WEIGHTS) -> NeuroNet:
     """Poids chargés une seule fois par processus (partagés par les 4 sièges)."""
     if path not in _NET:
         _NET[path] = NeuroNet(path)
-        features.USE_EXTRA = bool(_NET[path].meta.get("extra_feats", False))
     return _NET[path]
 
 
@@ -58,16 +65,21 @@ def is_suit_bid(a) -> bool:
 
 
 def bid_index(a) -> int:
-    """BidAction -> action du réseau (0 passe, 1..44 enchères, 45..48 capot, 49 coinche, 50 surcoinche)."""
+    """BidAction -> action du réseau (0 passe, 1..44 enchères couleur, 45..48 capot couleur,
+    49 coinche, 50 surcoinche, 83..91 SA, 92..108 TA, 109/110 capot SA/TA)."""
     if a.type is ActionType.PASSE:
         return A_PASS
     if a.type is ActionType.COINCHE:
         return A_COINCHE
     if a.type is ActionType.SURCOINCHE:
         return A_SURCOINCHE
-    s = SUITS.index(a.suit)  # ValueError pour SA/TA : traité en amont
+    if a.suit is ContractMode.SANS_ATOUT:
+        return A_CAPOT_SA if a.is_capot else A_SA0 + (a.points - 80) // 10
+    if a.suit is ContractMode.TOUT_ATOUT:
+        return A_CAPOT_TA if a.is_capot else A_TA0 + (a.points - 80) // 10
+    s = SUITS.index(a.suit)
     if a.is_capot:
-        return A_CAPOT0 + s
+        return 45 + s
     return 1 + 4 * ((a.points - 80) // 10) + s
 
 
@@ -95,6 +107,7 @@ class NeuroBot(Player):
         self.n_tricks = 0        # plis terminés notifiés
         self.bidding = None      # référence au BiddingState du moteur (mis à jour en place)
         self.delegate = False    # True : le reste de la donne est joué par le bot de repli
+        self._bel_announced: set[tuple[int, Suit]] = set()   # (camp, couleur) déjà annoncés (TA)
 
     def _start(self, hand, dealer: int, played_by_me=()) -> None:
         h = np.zeros((1, 4), np.int64)
@@ -102,7 +115,7 @@ class NeuroBot(Player):
         for c in list(hand) + list(played_by_me):
             m |= 1 << card_index(c)
         h[0, self.player_id] = m
-        self.env = VecCoinche(1).reset(hands=h, dealer=np.array([dealer]))
+        self.env = VecCoinche(1, sata=self.net.sata).reset(hands=h, dealer=np.array([dealer]))
         self.z = self.net.init_z()
 
     def _apply(self, actor: int, a: int) -> None:
@@ -111,12 +124,12 @@ class NeuroBot(Player):
             raise _Fallback(f"désynchronisation : miroir attend {int(env.cur[0])}, acteur {actor}")
         act = np.array([a])
         env.step(act)
-        ev = event_feats(np.array([actor]), env.dealer, act, env.c_suit)[0]
+        ev = event_feats(np.array([actor]), env.dealer, act, env.c_suit, sata=self.net.sata)[0]
         self.z = self.net.update_z(self.z, ev, actor & 1)
 
     def _sync_bids(self, history) -> None:
         for p, a in history[self.n_bids:]:
-            if not is_suit_bid(a):
+            if not self.net.sata and not is_suit_bid(a):
                 self.delegate = True
                 return
             self._apply(p, bid_index(a))
@@ -133,12 +146,14 @@ class NeuroBot(Player):
         env = self.env
         if int(env.cur[0]) != self.player_id:
             raise _Fallback("ce n'est pas mon tour dans le miroir")
-        legal = env.legal_mask()[0]
+        legal = env.legal_mask()[0][:self.net.n_actions]
         if set(np.nonzero(legal)[0].tolist()) != set(legal_idx):
             raise _Fallback("coups légaux différents entre le miroir et le moteur")
         idx = np.arange(1)
         t = self.player_id & 1
-        lg = self.net.logits(private_obs(env, idx)[0], public_obs(env, idx)[0], self.z[t], self.z[1 - t], legal)
+        priv = private_obs(env, idx)[0]
+        pub = public_obs(env, idx, extra=self.net.extra_feats, sata=self.net.sata)[0]
+        lg = self.net.logits(priv, pub, self.z[t], self.z[1 - t], legal)
         return int(lg.argmax())
 
     # ------------------------------------------------------------------ décisions
@@ -152,7 +167,8 @@ class NeuroBot(Player):
             self._sync_bids(bidding_state.history)
             if self.delegate:
                 raise _Fallback("SA/TA")
-            by_idx = {bid_index(a): a for a in legal_actions if is_suit_bid(a)}
+            by_idx = {bid_index(a): a for a in legal_actions
+                      if self.net.sata or is_suit_bid(a)}
             a = self._decide(list(by_idx))
             self._apply(self.player_id, a)
             self.n_bids += 1
@@ -225,8 +241,15 @@ class NeuroBot(Player):
         super().notify_belote(seat, card)
         self.fallback.notify_belote(seat, card)
         if self.env is not None:  # annonce publique : le miroir ne connaît pas les mains adverses
-            self.env.belote_team[0] = seat & 1
-            self.env.belote_public[0] = seat & 1
+            team = seat & 1
+            if self.net.sata:
+                self._bel_announced.add((team, card.suit))
+                for t in (0, 1):
+                    self.env.bel_pub_n[0, t] = sum(1 for tt, _ in self._bel_announced if tt == t)
+            # en TA, `belote_public` reste -1 dans le miroir d'entraînement ; seule bel_pub_n compte.
+            if not (self.net.sata and int(self.env.c_suit[0]) == 5):
+                self.env.belote_team[0] = team
+                self.env.belote_public[0] = team
 
     def notify(self, message: str) -> None:
         super().notify(message)
