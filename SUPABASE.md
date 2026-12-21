@@ -96,6 +96,12 @@ La migration `20261221140000_friendships.sql` (appliquée au projet le
 base courante, où seuls deux comptes Google sans pseudo existaient) et
 `supabase/setup.sql` contient le même bloc amis.
 
+La migration `20261221211910_google_profiles_friend_metrics.sql` crée un pseudo
+recherchable à partir des métadonnées Google (avec suffixe si le pseudo est déjà
+pris), et enrichit `friends_list()` avec les résultats en équipe et la synergie
+BeloElo, uniquement pour les amitiés acceptées. Elle ne stocke ni n'expose
+l'adresse email.
+
 ## 3. Brancher le backend Render
 
 Dans Render → le service → **Environment**, ajouter :
@@ -293,9 +299,10 @@ lisibles par les clients.
 
 ## Amis
 
-Le bouton **Amis** n'apparaît que pour un compte connecté, à côté du prénom et
-de **Déconnexion**. Il ouvre une fenêtre modale (créée par `auth.js`, commune
-aux deux frontends) qui permet de :
+Le bouton **Amis** n'apparaît que pour un compte connecté. Sur téléphone,
+**Compte** regroupe le profil, les amis, l'historique et la déconnexion ; sur
+écran large, Amis, Historique et Déconnexion restent visibles dans l'en-tête.
+Le panneau Amis (créé par `auth.js`, commun aux deux frontends) permet de :
 
 - **chercher un joueur par nom d'utilisateur exact** (insensible à la casse) ;
   aucun annuaire ni recherche partielle n'est exposé, donc on ne découvre un
@@ -309,11 +316,17 @@ aux deux frontends) qui permet de :
   comme preneur, coinches posées/subies et victoires par score cible. Ces
   statistiques sont agrégées côté base ; aucune partie, main, ni reprise de
   donnes d'un ami n'est téléchargée (contrairement à son propre historique).
+- voir dans la liste des amis les victoires et parties jouées ensemble ainsi
+  que la synergie BeloElo de la paire, lorsqu'elle a été mesurée. Les deux
+  indicateurs restent distincts : l'absence de synergie enregistrée n'est pas
+  présentée comme une mauvaise compatibilité.
 
-Un compte Google sans nom d'utilisateur ne peut pas être trouvé par recherche
-et n'apparaît pas dans les listes d'amis (il n'a pas de ligne `players`). La
-table `public.players` (pseudo unique, `auth_user_id`) est recréée par la
-migration des amis si elle manque.
+Google fournit bien un UID Supabase Auth ; le problème venait de l'absence de
+ligne de profil recherchable. `public.players` associe maintenant ce vrai UID
+à un pseudo unique (les comptes Google utilisent le nom fourni par Google,
+tronqué à 20 caractères et suffixé en cas de doublon). Ce n'est pas une
+seconde identité de connexion : BeloElo garde sa propre ligne de classement
+dans `beloelo_players`.
 
 Modèle et fonctions (migration `20261221140000_friendships.sql`, appliquée au
 projet le 21 décembre 2026 ; même SQL dans `supabase/setup.sql`) :
@@ -327,7 +340,9 @@ projet le 21 décembre 2026 ; même SQL dans `supabase/setup.sql`) :
   friendship_id}` avec `status` parmi `none`, `pending_out`, `pending_in`,
   `friends` ;
 - `friends_list()` → demandes reçues/envoyées et amis avec `friendship_id`,
-  `user_id`, `username`, `status`, `direction` (`in`/`out`), `created_at` ;
+  `user_id`, `username`, `status`, `direction` (`in`/`out`), `created_at`,
+  `games_together`, `wins_together`, `pair_bonus` et `pair_games` (indicateurs
+  de paire renseignés seulement pour les amis acceptés) ;
 - `friends_request(p_username)` → `pending_out`, `friends`, `self` ou
   `not_found` (accepte automatiquement une demande réciproque déjà reçue) ;
 - `friends_respond(p_friendship_id, p_accept)` → `accepted`, `declined` ou

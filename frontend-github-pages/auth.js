@@ -412,6 +412,12 @@
       if (el) el.classList.toggle("hidden", !shown);
     }
 
+    function setAccountMenuOpen(open) {
+      toggle("account-menu", open);
+      const trigger = byId("btn-account-menu");
+      if (trigger) trigger.setAttribute("aria-expanded", String(Boolean(open)));
+    }
+
     function clearMessages() {
       toggle("auth-error", false);
       toggle("auth-info", false);
@@ -550,17 +556,52 @@
       area.innerHTML =
         '<div class="auth-user-row">' +
         avatarButton("btn-profile", label) +
-        '<button type="button" id="btn-friends" class="auth-chip">Amis</button>' +
-        '<button type="button" id="btn-logout" class="auth-chip">Déconnexion</button>' +
+        '<div class="auth-desktop-actions">' +
+          '<button type="button" id="btn-friends" class="auth-chip">Amis</button>' +
+          '<button type="button" id="btn-account-history" class="auth-chip">Historique</button>' +
+          '<button type="button" id="btn-logout" class="auth-chip">Déconnexion</button>' +
+        '</div>' +
+        '<button type="button" id="btn-account-menu" class="auth-chip account-menu-trigger" aria-controls="account-menu" aria-expanded="false">Compte <span aria-hidden="true">▾</span></button>' +
+        '<div id="account-menu" class="account-menu hidden" role="group" aria-label="Actions du compte">' +
+          '<button type="button" class="account-menu-item" data-account-action="profile">Profil</button>' +
+          '<button type="button" class="account-menu-item" data-account-action="friends">Amis</button>' +
+          '<button type="button" class="account-menu-item" data-account-action="history">Historique</button>' +
+          '<button type="button" class="account-menu-item" data-account-action="logout">Déconnexion</button>' +
+        '</div>' +
         "</div>";
       const profile = byId("btn-profile");
-      if (profile) profile.onclick = openProfile;
+      if (profile) profile.onclick = () => {
+        setAccountMenuOpen(false);
+        openProfile();
+      };
       const friendsButton = byId("btn-friends");
       if (friendsButton) friendsButton.onclick = openFriends;
+      const historyButton = byId("btn-account-history");
+      if (historyButton) historyButton.onclick = openHistoryList;
       const homeHistory = byId("btn-home-history");
       if (homeHistory) homeHistory.onclick = openHistoryList;
       const logout = byId("btn-logout");
       if (logout) logout.onclick = signOut;
+      const menuTrigger = byId("btn-account-menu");
+      if (menuTrigger) menuTrigger.onclick = () => {
+        setAccountMenuOpen(menuTrigger.getAttribute("aria-expanded") !== "true");
+      };
+      const accountMenu = byId("account-menu");
+      if (accountMenu) {
+        accountMenu.onclick = event => {
+          const item = event.target.closest("[data-account-action]");
+          if (!item) return;
+          setAccountMenuOpen(false);
+          const actions = {
+            profile: openProfile,
+            friends: openFriends,
+            history: openHistoryList,
+            logout: signOut,
+          };
+          const action = actions[item.getAttribute("data-account-action")];
+          if (action) action();
+        };
+      }
       prefillName(label);
       fetchHumanRating();
       refreshHomeDashboard();
@@ -1701,11 +1742,26 @@
           '<button type="button" class="btn btn-small btn-primary" data-friend-action="view" data-user-id="' + userId + '" data-username="' + name + '">Voir le profil</button>' +
           '<button type="button" class="btn btn-small" data-friend-action="remove" data-friendship-id="' + friendshipId + '">Retirer</button>';
       }
+      const compatibility = kind === "friend" ? friendCompatibilityHtml(row) : "";
       return '<div class="friend-item">' +
         '<span class="friend-avatar" style="background:' + avatarColor(username) + '">' + escapeHtml(avatarInitial(username)) + '</span>' +
-        '<span class="friend-name">' + name + '</span>' +
+        '<span class="friend-summary"><span class="friend-name">' + name + '</span>' + compatibility + '</span>' +
         '<span class="friend-actions">' + actions + '</span>' +
         '</div>';
+    }
+
+    function friendCompatibilityHtml(row) {
+      const games = Math.max(0, Number(row.games_together) || 0);
+      const wins = Math.min(games, Math.max(0, Number(row.wins_together) || 0));
+      const pairGames = Math.max(0, Number(row.pair_games) || 0);
+      const pairBonus = Number(row.pair_bonus);
+      const teamRecord = games
+        ? "Ensemble : " + wins + "/" + games + " victoires (" + Math.round(wins * 100 / games) + " %)"
+        : "Pas encore de parties ensemble";
+      const pairRecord = pairGames && Number.isFinite(pairBonus)
+        ? "Synergie BeloElo : " + (pairBonus >= 0 ? "+" : "") + pairBonus.toFixed(1) + " (" + pairGames + " parties)"
+        : "Synergie BeloElo : pas encore mesurée";
+      return '<span class="friend-compatibility">' + escapeHtml(teamRecord + " · " + pairRecord) + "</span>";
     }
 
     function renderFriends(rows) {
@@ -2036,8 +2092,13 @@
       const inHistory = historyScreen && !historyScreen.classList.contains("hidden");
       openGameDetail(id, inHistory ? "list" : "home");
     });
+    document.addEventListener("click", event => {
+      const area = byId("auth-area");
+      if (area && !area.contains(event.target)) setAccountMenuOpen(false);
+    });
     document.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;
+      setAccountMenuOpen(false);
       const friendProfile = byId("friend-profile-overlay");
       if (friendProfile && !friendProfile.classList.contains("hidden")) {
         toggle("friend-profile-overlay", false);

@@ -4,7 +4,7 @@
 -- Aligne la base sur ce que fait auth.js. Idempotent : peut être rejoué.
 --
 -- Modèle :
---   * players       : 1 ligne par compte (username unique, email, auth_user_id),
+--   * players       : 1 ligne par compte (username unique, auth_user_id),
 --                     créée automatiquement par un trigger à l'inscription.
 --   * game_history  : 1 ligne par partie terminée ET par joueur humain qui
 --                     l'enregistre. user_id = compte connecté, ou null pour un
@@ -12,7 +12,6 @@
 --
 -- Fonctions exposées au navigateur (clé anon) :
 --   * username_available(username)      -> bool  (inscription)
---   * email_for_username(username)      -> text  (connexion par username)
 --   * claim_anonymous_games(anon_id)    -> int   (rattache les parties jouées
 --                                                  en invité au compte connecté)
 
@@ -22,12 +21,13 @@
 create table if not exists public.players (
   id uuid primary key default gen_random_uuid(),
   username text unique not null,
-  email text unique,
   auth_user_id uuid references auth.users on delete cascade,
   created_at timestamptz not null default now()
 );
-alter table public.players add column if not exists email text;
-alter table public.players alter column email drop not null;
+drop trigger if exists on_auth_user_email_changed on auth.users;
+drop function if exists public.handle_user_email_change();
+drop function if exists public.email_for_username(text);
+alter table public.players drop column if exists email;
 
 alter table public.players drop constraint if exists players_auth_user_id_fkey;
 alter table public.players
@@ -59,12 +59,41 @@ security definer
 set search_path = ''
 as $$
 declare
-  wanted text := nullif(btrim(new.raw_user_meta_data ->> 'username'), '');
+  base_name text := left(btrim(coalesce(
+    nullif(new.raw_user_meta_data ->> 'username', ''),
+    nullif(new.raw_user_meta_data ->> 'display_name', ''),
+    nullif(new.raw_user_meta_data ->> 'full_name', ''),
+    nullif(new.raw_user_meta_data ->> 'name', ''),
+    nullif(split_part(coalesce(new.email, ''), '@', 1), ''),
+    'Joueur'
+  )), 20);
+  candidate text;
+  existing_username text;
+  suffix integer := 0;
 begin
-  if wanted is not null then
-    insert into public.players (username, email, auth_user_id)
-    values (wanted, new.email, new.id);
+  if base_name = '' then
+    base_name := 'Joueur';
   end if;
+  candidate := base_name;
+  loop
+    insert into public.players (username, auth_user_id)
+    values (candidate, new.id)
+    on conflict do nothing;
+    if found then
+      exit;
+    end if;
+    select username into existing_username
+      from public.players
+     where auth_user_id = new.id;
+    if found then
+      exit;
+    end if;
+    suffix := suffix + 1;
+    if suffix > 999999 then
+      raise exception 'impossible de créer un pseudo unique';
+    end if;
+    candidate := left(base_name, 20 - length(suffix::text)) || suffix::text;
+  end loop;
   return new;
 end;
 $$;
@@ -73,25 +102,6 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
-
--- Garde l'email de players synchronisé si l'utilisateur le change.
-create or replace function public.handle_user_email_change()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  update public.players set email = new.email where auth_user_id = new.id;
-  return new;
-end;
-$$;
-
-drop trigger if exists on_auth_user_email_changed on auth.users;
-create trigger on_auth_user_email_changed
-  after update of email on auth.users
-  for each row when (old.email is distinct from new.email)
-  execute function public.handle_user_email_change();
 
 create or replace function public.username_available(p_username text)
 returns boolean
@@ -105,24 +115,10 @@ as $$
   );
 $$;
 
-create or replace function public.email_for_username(p_username text)
-returns text
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select email from public.players
-  where lower(username) = lower(btrim(p_username))
-  limit 1;
-$$;
 
 revoke all on function public.handle_new_user() from public, anon, authenticated;
-revoke all on function public.handle_user_email_change() from public, anon, authenticated;
 revoke all on function public.username_available(text) from public;
-revoke all on function public.email_for_username(text) from public;
 grant execute on function public.username_available(text) to anon, authenticated;
-grant execute on function public.email_for_username(text) to anon, authenticated;
 
 -- ------------------------------------------------------------------
 -- game_history
@@ -647,8 +643,8 @@ grant select on table public.friendships to authenticated;
 
 -- ------------------------------------------------------------------
 -- Recherche d'un compte par nom d'utilisateur exact.
--- Retourne found=false si aucun compte ne porte ce pseudo (ou compte Google
--- sans pseudo), sinon found, self, user_id, username, status
+-- Retourne found=false si aucun compte ne porte ce pseudo, sinon found, self,
+-- user_id, username, status
 -- ('none' | 'pending_out' | 'pending_in' | 'friends') et friendship_id.
 -- ------------------------------------------------------------------
 create or replace function public.friends_search(p_username text)
@@ -705,34 +701,65 @@ $$;
 -- ------------------------------------------------------------------
 -- Liste des demandes (reçues/envoyées) et amis du compte connecté.
 -- ------------------------------------------------------------------
-create or replace function public.friends_list()
+drop function if exists public.friends_list();
+create function public.friends_list()
 returns table (
   friendship_id uuid,
   user_id uuid,
   username text,
   status text,
   direction text,
-  created_at timestamptz
+  created_at timestamptz,
+  pair_bonus double precision,
+  pair_games integer,
+  games_together bigint,
+  wins_together bigint
 )
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select f.id,
-         case when f.requester_id = (select auth.uid())
-              then f.addressee_id else f.requester_id end,
-         p.username,
-         f.status,
-         case when f.requester_id = (select auth.uid())
-              then 'out' else 'in' end,
-         f.created_at
-    from public.friendships f
-    join public.players p
-      on p.auth_user_id = case when f.requester_id = (select auth.uid())
-                               then f.addressee_id else f.requester_id end
-   where (select auth.uid()) in (f.requester_id, f.addressee_id)
-   order by f.status desc, lower(p.username);
+  with relations as (
+    select f.id, f.status, f.created_at,
+           case when f.requester_id = (select auth.uid())
+                then f.addressee_id else f.requester_id end as other_id,
+           case when f.requester_id = (select auth.uid())
+                then 'out' else 'in' end as direction,
+           p.username
+      from public.friendships f
+      join public.players p
+        on p.auth_user_id = case when f.requester_id = (select auth.uid())
+                                 then f.addressee_id else f.requester_id end
+     where (select auth.uid()) in (f.requester_id, f.addressee_id)
+  )
+  select r.id,
+         r.other_id,
+         r.username,
+         r.status,
+         r.direction,
+         r.created_at,
+         case when r.status = 'accepted' then bp.bonus else null end,
+         case when r.status = 'accepted' then coalesce(bp.games, 0) else 0 end,
+         case when r.status = 'accepted' then coalesce(duo.games_together, 0) else 0 end,
+         case when r.status = 'accepted' then coalesce(duo.wins_together, 0) else 0 end
+    from relations r
+    left join public.beloelo_pairs bp
+      on r.status = 'accepted'
+     and bp.player_a = least('user:' || (select auth.uid())::text, 'user:' || r.other_id::text)
+     and bp.player_b = greatest('user:' || (select auth.uid())::text, 'user:' || r.other_id::text)
+    left join lateral (
+      select count(distinct a.game_id) as games_together,
+             count(distinct a.game_id) filter (where a.winner_team = a.my_team) as wins_together
+        from public.game_history a
+        join public.game_history b on b.game_id = a.game_id
+       where r.status = 'accepted'
+         and a.user_id = r.other_id
+         and b.user_id = (select auth.uid())
+         and a.my_team = b.my_team
+         and a.my_team is not null
+    ) duo on true
+   order by r.status desc, lower(r.username);
 $$;
 
 -- ------------------------------------------------------------------
