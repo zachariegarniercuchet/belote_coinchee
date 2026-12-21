@@ -1157,4 +1157,9 @@ vérifie deux donnes passées, le donneur suivant, les phases, scores et états 
   `node --check` OK sur les `app.js` ; cycle complet testé en transaction SQL
   annulée sur le projet (recherche, demande, refus des stats avant
   acceptation, acceptation, stats, retrait). Vérification navigateur non
-  faite. Suites `unittest` : voir le résultat de cette livraison.
+  faite (aucun compte avec pseudo sur la base distante : deux comptes Google
+  sans pseudo seulement). Suites `unittest` toutes vertes pour cette
+  livraison : `test_supabase_config.py` (3), `test_beloelo.py` (9),
+  `test_lobby.py` (3), `test_game_export.py` (1), `test_autoplay.py` (3),
+  `test_claim.py` (16), `test_spectators.py` (2), `test_time_control.py` (3),
+  `test_room_links.py` (2), `test_hand_order.py` (6), `test_declaration.py` (2).
