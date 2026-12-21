@@ -1,6 +1,6 @@
 """V4 foundations, suit-switch support and explicit partner priorities."""
 
-from ..bidding import ActionType
+from ..bidding import ActionType, CoincheState
 from ..cards import Card, ContractMode, Rank, Suit
 from ..trick import partner_of, team_of, trick_winner
 from .brooklyn_modes import mode_value
@@ -25,6 +25,8 @@ class BrooklynBotV5(BrooklynBotV4):
         return ceiling
 
     def _draw_trump(self, hand, trick, legal):
+        if self.is_attacking and self.contract.coinche_state is not CoincheState.NONE:
+            return None
         if (self.is_attacking and self._trump_led
                 and sum(c.suit == trick.atout for c in hand) == 1
                 and any(c.suit != trick.atout for c in legal)):

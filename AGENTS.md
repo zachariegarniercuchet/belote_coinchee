@@ -375,6 +375,11 @@ Toute modification de ce jeu partagé exige de refaire le benchmark v1 aussi :
 les anciens résultats restent attachés à leur révision, pas à un nom de bot.
 Brooklyn v5 (`brooklyn_v5`) reprend les ouvertures et le socle de v4, avec
 les priorités de partenaire suivantes (le jeu de v4 reste inchangé) :
+- À une couleur, sur son contrat coinché ou surcoinché, ne pas entamer de
+  chasse volontaire à l'atout : jouer une couleur annexe si elle est disponible,
+  même avant le premier tour d'atout ou pour revenir à la couleur du partenaire.
+  Avec uniquement des atouts en main, il faut en jouer un. Fourniture, coupe
+  et montée forcées restent obligatoires ; v1/v2/v3/v4 et SA/TA sont inchangés.
 - En SA à l'entame, avec au moins deux cartes dans une couleur, sa meilleure
   carte maîtresse et une seule carte de cette couleur encore extérieure à la
   main, autoriser la purge même si la couleur est courte : la carte extérieure
