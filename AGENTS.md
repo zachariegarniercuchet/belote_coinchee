@@ -117,8 +117,9 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `serialize.py` | Conversion cartes/enchères en données JSON et identifiants de cartes. |
 | `game_export.py` | Format JSON d'analyse des donnes terminées, enchères complètes et plis résolus après tablage distingués. |
 | `index.html`, `app.js`, `style.css` | Interface principale, servie par Flask ; `index.html` utilise Jinja. |
-| `auth.js` | Comptes optionnels Supabase : connexion/inscription email, mode invité, historique, fiche de profil et statistiques, et amis (recherche par pseudo exact, demandes à accepter, fiche agrégée d'un ami) — connectés uniquement. Fichier identique dans les deux frontends, chargé après `app.js`. |
+| `auth.js` | Comptes optionnels Supabase : connexion/inscription email, mode invité, historique, fiche de profil, statistiques et page Amis avec BeloElo personnel/commun — connectés uniquement. Fichier identique dans les deux frontends, chargé après `app.js`. |
 | `supabase/migrations/20261221140000_friendships.sql` | Amis : table `friendships` et RPC `friends_search`, `friends_list`, `friends_request`, `friends_respond`, `friends_remove`, `friends_stats` (recrée aussi `public.players` si absente). |
+| `supabase/migrations/20261221223000_beloelo_history_and_friend_stats.sql` | Historique des notes/synergies BeloElo et RPC de courbes personnelles et de statistiques communes filtrables. |
 | `logo/` | Emblème source du 10 de trèfle (originaux) et icônes dérivées : favicons 16/32 px et icône Apple 180 px, recolorées aux couleurs du site. |
 | `frontend-github-pages/` | Copie statique de l'interface pour un backend distant. |
 | `supabase/setup.sql`, `SUPABASE.md` | Table `game_history` avec RLS et guide de mise en route des comptes (Render, GitHub Pages, Google plus tard). |
@@ -1163,3 +1164,22 @@ vérifie deux donnes passées, le donneur suivant, les phases, scores et états 
   `test_lobby.py` (3), `test_game_export.py` (1), `test_autoplay.py` (3),
   `test_claim.py` (16), `test_spectators.py` (2), `test_time_control.py` (3),
   `test_room_links.py` (2), `test_hand_order.py` (6), `test_declaration.py` (2).
+
+## Mise à jour du 21 décembre 2026 — page Amis et courbes BeloElo
+
+- L’ancienne modale Amis devient une page responsive : liste d’amis et demandes
+  dans la colonne latérale, statistiques personnelles et courbe BeloElo,
+  résultats d’équipe et évolution de la synergie avec un filtre 10/20/50/tout.
+  Sur téléphone, le profil sélectionné remplace la liste et propose un retour.
+- L’accueil affiche la courbe personnelle sous le BeloElo ; les cinq dernières
+  parties sont compactes et l’accès complet à l’historique reste dans le menu
+  Compte.
+- `beloelo_player_history` et `beloelo_pair_history` conservent un point par
+  partie cotée. La migration initialise les courbes aux notes actuelles ; les
+  valeurs antérieures ne sont pas reconstituées. Les RPC vérifient le compte
+  connecté et l’amitié acceptée, et n’exposent pas de lignes d’historique brutes.
+- Migration appliquée sur Supabase ; RPC vérifiées avec les comptes de test
+  Zacharie/Eva et refus confirmé pour une paire sans amitié. `test_supabase_config`
+  et `test_beloelo` passent ; vérification Chromium locale des deux frontends
+  avec session Supabase simulée ; parcours mobile vérifié sur l’instance Flask,
+  avec retour à la liste et sans débordement horizontal.

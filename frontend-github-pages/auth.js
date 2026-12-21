@@ -184,6 +184,94 @@
       }
     }
 
+    let homeEloHistoryRequest = 0;
+    async function refreshHomeEloChart() {
+      const chart = byId("home-elo-chart");
+      const userId = session && session.user && session.user.id;
+      const request = ++homeEloHistoryRequest;
+      if (!chart || !userId) {
+        if (chart) chart.innerHTML = "";
+        return;
+      }
+      chart.innerHTML = '<p class="history-empty">Chargement de l’évolution BeloElo…</p>';
+      try {
+        const { data, error } = await client.rpc("beloelo_rating_history", {
+          p_user_id: userId,
+        });
+        if (request !== homeEloHistoryRequest || !session || session.user.id !== userId) return;
+        if (error) throw error;
+        renderEloChart(chart, (Array.isArray(data) ? data : []).map(row => ({
+          x: Number(row.game_count),
+          y: Number(row.rating),
+        })), {
+          title: "Évolution de ton BeloElo",
+          emptyText: "L’évolution apparaîtra après ta première partie cotée.",
+          formatValue: value => Math.round(value).toLocaleString("fr-FR"),
+        });
+      } catch (error) {
+        if (request !== homeEloHistoryRequest) return;
+        chart.innerHTML = '<p class="history-empty">Évolution BeloElo indisponible.</p>';
+        console.warn("[beloelo] historique de note indisponible :", error);
+      }
+    }
+
+    function renderEloChart(container, points, options) {
+      const opts = options || {};
+      const data = (Array.isArray(points) ? points : []).filter(point =>
+        Number.isFinite(point.x) && Number.isFinite(point.y)
+      );
+      if (!data.length) {
+        container.innerHTML = '<p class="history-empty">' + escapeHtml(
+          opts.emptyText || "Aucune évolution enregistrée pour l’instant."
+        ) + "</p>";
+        return;
+      }
+
+      const width = 640;
+      const height = 220;
+      const left = 46;
+      const right = 18;
+      const top = 18;
+      const bottom = 34;
+      const xMin = Math.min.apply(null, data.map(point => point.x));
+      const xMax = Math.max.apply(null, data.map(point => point.x));
+      let yMin = Math.min.apply(null, data.map(point => point.y));
+      let yMax = Math.max.apply(null, data.map(point => point.y));
+      const padding = Math.max((yMax - yMin) * 0.16, opts.padding || 10);
+      yMin -= padding;
+      yMax += padding;
+      const xAt = value => left + (xMax === xMin ? 0.5 :
+        (value - xMin) / (xMax - xMin)) * (width - left - right);
+      const yAt = value => height - bottom -
+        ((value - yMin) / (yMax - yMin)) * (height - top - bottom);
+      const coords = data.map(point => xAt(point.x).toFixed(1) + "," + yAt(point.y).toFixed(1));
+      const titleId = "elo-chart-" + (container.id || "data") + "-title";
+      const formatValue = opts.formatValue || (value => value.toFixed(1));
+      const lowLabel = escapeHtml(formatValue(Math.min.apply(null, data.map(point => point.y))));
+      const highLabel = escapeHtml(formatValue(Math.max.apply(null, data.map(point => point.y))));
+      const firstX = escapeHtml(String(xMin));
+      const lastX = escapeHtml(String(xMax));
+      container.innerHTML =
+        '<svg class="elo-chart" viewBox="0 0 ' + width + " " + height +
+        '" role="img" aria-labelledby="' + titleId + '">' +
+          '<title id="' + titleId + '">' + escapeHtml(opts.title || "Évolution BeloElo") + "</title>" +
+          '<line class="elo-chart-grid" x1="' + left + '" y1="' + top + '" x2="' + (width - right) +
+            '" y2="' + top + '"></line>' +
+          '<line class="elo-chart-grid" x1="' + left + '" y1="' + (height - bottom) + '" x2="' +
+            (width - right) + '" y2="' + (height - bottom) + '"></line>' +
+          '<text class="elo-chart-label" x="' + (left - 7) + '" y="' + (top + 4) + '" text-anchor="end">' +
+            highLabel + "</text>" +
+          '<text class="elo-chart-label" x="' + (left - 7) + '" y="' + (height - bottom + 4) +
+            '" text-anchor="end">' + lowLabel + "</text>" +
+          '<polyline class="elo-chart-line" points="' + coords.join(" ") + '"></polyline>' +
+          data.map(point => '<circle class="elo-chart-point" cx="' + xAt(point.x).toFixed(1) +
+            '" cy="' + yAt(point.y).toFixed(1) + '" r="3"></circle>').join("") +
+          '<text class="elo-chart-label" x="' + left + '" y="' + (height - 8) + '">' + firstX + "</text>" +
+          '<text class="elo-chart-label" x="' + (width - right) + '" y="' + (height - 8) +
+            '" text-anchor="end">' + lastX + "</text>" +
+        "</svg>";
+    }
+
     async function fetchHumanRating() {
       const request = ++humanRatingRequest;
       if (!session || !session.user) {
@@ -296,6 +384,7 @@
       if (changed) {
         renderHumanRating();
         dispatchBeloElo();
+        refreshHomeEloChart();
       }
     }
 
@@ -549,6 +638,7 @@
         const signup = byId("btn-auth-signup");
         if (signup) signup.onclick = () => openAuth("signup");
         refreshHomeDashboard();
+        refreshHomeEloChart();
         return;
       }
       const label = displayName();
@@ -578,8 +668,6 @@
       if (friendsButton) friendsButton.onclick = openFriends;
       const historyButton = byId("btn-account-history");
       if (historyButton) historyButton.onclick = openHistoryList;
-      const homeHistory = byId("btn-home-history");
-      if (homeHistory) homeHistory.onclick = openHistoryList;
       const logout = byId("btn-logout");
       if (logout) logout.onclick = signOut;
       const menuTrigger = byId("btn-account-menu");
@@ -605,6 +693,7 @@
       prefillName(label);
       fetchHumanRating();
       refreshHomeDashboard();
+      refreshHomeEloChart();
       const dashboardTitle = byId("home-dashboard-title");
       if (dashboardTitle) {
         dashboardTitle.style.cursor = "pointer";
@@ -1623,101 +1712,146 @@
     // Supabase ; aucune main ni partie d'un ami n'est téléchargée.
     // ----------------------------------------------------------------
     let friendSearchRequest = 0;
+    let friendListRequest = 0;
+    let friendDetailRequest = 0;
     let lastFriendSearch = "";
+    let selectedFriend = null;
 
-    function ensureFriendsOverlay() {
-      if (byId("friends-overlay")) return;
-      const overlay = document.createElement("div");
-      overlay.id = "friends-overlay";
-      overlay.className = "overlay interactive hidden";
-      overlay.innerHTML =
-        '<div class="overlay-box friends-box" role="dialog" aria-modal="true" aria-labelledby="friends-title">' +
-          '<div class="profile-head">' +
-            '<div class="profile-identity">' +
-              '<h2 id="friends-title">Amis</h2>' +
-              '<p class="profile-name">Retrouve un joueur par son nom d’utilisateur.</p>' +
-            '</div>' +
+    function ensureFriendsScreen() {
+      if (byId("screen-friends")) return;
+      const section = document.createElement("section");
+      section.id = "screen-friends";
+      section.className = "screen friends-screen hidden";
+      section.innerHTML =
+        '<header class="site-header history-header friends-page-header">' +
+          '<button type="button" id="btn-friends-back" class="btn btn-ghost history-back">← Accueil</button>' +
+          '<div class="history-title-wrap">' +
+            '<span class="brand-mark" aria-hidden="true">♠</span>' +
+            '<div class="brand-copy"><strong>Amis</strong><small>Statistiques et synergie de jeu</small></div>' +
           '</div>' +
-          '<form id="friends-search-form" class="friends-search">' +
-            '<input id="friends-search-input" type="text" maxlength="20" placeholder="Nom d’utilisateur exact" autocomplete="off" />' +
-            '<button type="submit" id="friends-search-submit" class="btn btn-primary btn-small">Chercher</button>' +
-          '</form>' +
-          '<div id="friends-search-result" class="friends-search-result"></div>' +
-          '<section class="friends-section"><h3>Demandes reçues</h3><div id="friends-requests"></div></section>' +
-          '<section class="friends-section"><h3>Mes amis</h3><div id="friends-list"></div></section>' +
-          '<button id="btn-friends-close" class="btn btn-primary" type="button">Fermer</button>' +
-        '</div>';
-      document.body.appendChild(overlay);
-      const close = byId("btn-friends-close");
-      if (close) close.onclick = () => toggle("friends-overlay", false);
-      const form = byId("friends-search-form");
-      if (form) {
-        form.addEventListener("submit", event => {
-          event.preventDefault();
-          searchFriend();
-        });
-      }
-      overlay.addEventListener("click", event => {
+          '<span class="history-header-spacer" aria-hidden="true"></span>' +
+        '</header>' +
+        '<main class="friends-page-layout">' +
+          '<aside class="friend-directory">' +
+            '<form id="friends-search-form" class="friends-search">' +
+              '<input id="friends-search-input" type="text" maxlength="20" placeholder="Nom d’utilisateur exact" autocomplete="off" aria-label="Nom d’utilisateur exact" />' +
+              '<button type="submit" id="friends-search-submit" class="btn btn-primary btn-small">Chercher</button>' +
+            '</form>' +
+            '<div id="friends-search-result" class="friends-search-result"></div>' +
+            '<section class="friends-section"><h2>Demandes reçues</h2><div id="friends-requests"></div></section>' +
+            '<section class="friends-section"><h2>Mes amis</h2><div id="friends-list"></div></section>' +
+            '<section class="friends-section"><h2>Demandes envoyées</h2><div id="friends-sent"></div></section>' +
+          '</aside>' +
+          '<section class="friend-analysis">' +
+            '<div id="friend-detail-empty" class="friend-detail-empty">' +
+              '<span class="friend-empty-icon" aria-hidden="true">♧</span>' +
+              '<h2>Choisis un ami</h2>' +
+              '<p>Ses statistiques personnelles et vos résultats en équipe apparaîtront ici.</p>' +
+            '</div>' +
+            '<div id="friend-detail" class="hidden">' +
+              '<header class="friend-detail-header">' +
+                '<button type="button" id="btn-friends-list-back" class="btn btn-ghost friends-mobile-back">← Mes amis</button>' +
+                '<span id="friend-detail-avatar" class="friend-avatar friend-detail-avatar" aria-hidden="true">?</span>' +
+                '<div><p class="eyebrow">Profil de l’ami</p><h1 id="friend-detail-name"></h1></div>' +
+              '</header>' +
+              '<div class="friend-analysis-grid">' +
+                '<section class="friend-analysis-panel">' +
+                  '<h2>Statistiques personnelles</h2>' +
+                  '<div id="friend-personal-stats"></div>' +
+                  '<div class="elo-chart-block"><h3>Évolution BeloElo</h3><div id="friend-rating-chart" class="elo-chart-slot"></div></div>' +
+                '</section>' +
+                '<section class="friend-analysis-panel friend-shared-panel">' +
+                  '<div class="friend-shared-heading"><h2>Vos statistiques communes</h2>' +
+                    '<label for="friend-games-window">Période' +
+                      '<select id="friend-games-window">' +
+                        '<option value="10">10 dernières parties</option>' +
+                        '<option value="20" selected>20 dernières parties</option>' +
+                        '<option value="50">50 dernières parties</option>' +
+                        '<option value="0">Toutes les parties</option>' +
+                      '</select>' +
+                    '</label>' +
+                  '</div>' +
+                  '<div id="friend-shared-stats"><p class="history-empty">Choisis un ami pour voir vos statistiques.</p></div>' +
+                  '<div class="elo-chart-block"><h3>Évolution de la synergie BeloElo</h3>' +
+                    '<p class="friend-chart-caption">Le bonus reflète les parties cotées jouées ensemble.</p>' +
+                    '<div id="friend-pair-chart" class="elo-chart-slot"></div>' +
+                  '</div>' +
+                '</section>' +
+              '</div>' +
+            '</div>' +
+          '</section>' +
+        '</main>';
+      document.body.appendChild(section);
+
+      byId("btn-friends-back").addEventListener("click", closeFriends);
+      byId("btn-friends-list-back").addEventListener("click", () => {
+        section.classList.remove("friends-detail-active");
+        window.scrollTo(0, 0);
+      });
+      byId("friends-search-form").addEventListener("submit", event => {
+        event.preventDefault();
+        searchFriend();
+      });
+      byId("friend-games-window").addEventListener("change", () => {
+        if (selectedFriend) loadFriendPairStats(selectedFriend.userId, friendDetailRequest);
+      });
+      section.addEventListener("click", event => {
         const action = event.target.closest("[data-friend-action]");
-        if (action) {
-          event.preventDefault();
-          handleFriendAction(
-            action.getAttribute("data-friend-action"),
-            action.getAttribute("data-friendship-id"),
-            action.getAttribute("data-user-id"),
-            action.getAttribute("data-username")
-          );
-          return;
-        }
-        if (event.target === overlay) toggle("friends-overlay", false);
+        if (!action) return;
+        event.preventDefault();
+        handleFriendAction(
+          action.getAttribute("data-friend-action"),
+          action.getAttribute("data-friendship-id"),
+          action.getAttribute("data-user-id"),
+          action.getAttribute("data-username")
+        );
       });
     }
 
-    function ensureFriendProfileOverlay() {
-      if (byId("friend-profile-overlay")) return;
-      const overlay = document.createElement("div");
-      overlay.id = "friend-profile-overlay";
-      overlay.className = "overlay interactive hidden";
-      overlay.innerHTML =
-        '<div class="overlay-box profile-box" role="dialog" aria-modal="true" aria-labelledby="friend-profile-title">' +
-          '<div class="profile-head">' +
-            '<span id="friend-profile-avatar" class="profile-avatar friend-profile-avatar" aria-hidden="true">?</span>' +
-            '<div class="profile-identity">' +
-              '<h2 id="friend-profile-title">Profil</h2>' +
-              '<p id="friend-profile-name" class="profile-name"></p>' +
-            '</div>' +
-          '</div>' +
-          '<div id="friend-profile-body"></div>' +
-          '<button id="btn-friend-profile-close" class="btn btn-primary" type="button">Fermer</button>' +
-        '</div>';
-      document.body.appendChild(overlay);
-      const close = byId("btn-friend-profile-close");
-      if (close) close.onclick = () => toggle("friend-profile-overlay", false);
-      overlay.addEventListener("click", event => {
-        if (event.target === overlay) toggle("friend-profile-overlay", false);
-      });
+    function showFriendsScreen() {
+      ensureFriendsScreen();
+      const home = byId("screen-home");
+      const history = byId("screen-history");
+      if (home) home.classList.add("hidden");
+      if (history) history.classList.add("hidden");
+      byId("screen-friends").classList.remove("hidden");
+      window.scrollTo(0, 0);
+    }
+
+    function closeFriends() {
+      friendDetailRequest++;
+      const section = byId("screen-friends");
+      const home = byId("screen-home");
+      if (section) section.classList.add("hidden");
+      if (home) home.classList.remove("hidden");
+      window.scrollTo(0, 0);
     }
 
     async function openFriends() {
-      ensureFriendsOverlay();
+      ensureFriendsScreen();
+      lastFriendSearch = "";
       const result = byId("friends-search-result");
       if (result) result.innerHTML = "";
-      lastFriendSearch = "";
-      toggle("friends-overlay", true);
+      showFriendsScreen();
       await refreshFriends();
     }
 
     async function refreshFriends() {
       const requestsEl = byId("friends-requests");
       const listEl = byId("friends-list");
-      if (!requestsEl || !listEl) return;
+      const sentEl = byId("friends-sent");
+      if (!requestsEl || !listEl || !sentEl) return;
+      const request = ++friendListRequest;
       requestsEl.innerHTML = '<p class="history-empty">Chargement…</p>';
       listEl.innerHTML = "";
+      sentEl.innerHTML = "";
       try {
         const { data, error } = await client.rpc("friends_list");
+        if (request !== friendListRequest) return;
         if (error) throw error;
         renderFriends(Array.isArray(data) ? data : []);
       } catch (error) {
+        if (request !== friendListRequest) return;
         requestsEl.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(error)) + "</p>";
         console.warn("[friends] liste indisponible :", error);
       }
@@ -1735,15 +1869,21 @@
           '<button type="button" class="btn btn-small" data-friend-action="decline" data-friendship-id="' + friendshipId + '">Refuser</button>';
       } else if (kind === "out") {
         actions =
-          '<span class="friend-note">Demande envoyée</span>' +
+          '<span class="friend-note">En attente</span>' +
           '<button type="button" class="btn btn-small" data-friend-action="cancel" data-friendship-id="' + friendshipId + '">Annuler</button>';
       } else {
+        const active = selectedFriend && selectedFriend.userId === row.user_id;
         actions =
-          '<button type="button" class="btn btn-small btn-primary" data-friend-action="view" data-user-id="' + userId + '" data-username="' + name + '">Voir le profil</button>' +
-          '<button type="button" class="btn btn-small" data-friend-action="remove" data-friendship-id="' + friendshipId + '">Retirer</button>';
+          '<button type="button" class="friend-select" aria-pressed="' + Boolean(active) +
+            '" data-friend-action="view" data-user-id="' + userId + '" data-username="' + name + '">' +
+            (active ? "Profil affiché" : "Voir les statistiques") + "</button>" +
+          '<button type="button" class="btn btn-small" data-friend-action="remove" data-friendship-id="' +
+            friendshipId + '" data-user-id="' + userId + '">Retirer</button>';
       }
       const compatibility = kind === "friend" ? friendCompatibilityHtml(row) : "";
-      return '<div class="friend-item">' +
+      const activeClass = kind === "friend" && selectedFriend && selectedFriend.userId === row.user_id
+        ? " is-selected" : "";
+      return '<div class="friend-item' + activeClass + '">' +
         '<span class="friend-avatar" style="background:' + avatarColor(username) + '">' + escapeHtml(avatarInitial(username)) + '</span>' +
         '<span class="friend-summary"><span class="friend-name">' + name + '</span>' + compatibility + '</span>' +
         '<span class="friend-actions">' + actions + '</span>' +
@@ -1756,33 +1896,35 @@
       const pairGames = Math.max(0, Number(row.pair_games) || 0);
       const pairBonus = Number(row.pair_bonus);
       const teamRecord = games
-        ? "Ensemble : " + wins + "/" + games + " victoires (" + Math.round(wins * 100 / games) + " %)"
-        : "Pas encore de parties ensemble";
+        ? wins + "/" + games + " victoires ensemble"
+        : "Pas encore de partie ensemble";
       const pairRecord = pairGames && Number.isFinite(pairBonus)
-        ? "Synergie BeloElo : " + (pairBonus >= 0 ? "+" : "") + pairBonus.toFixed(1) + " (" + pairGames + " parties)"
-        : "Synergie BeloElo : pas encore mesurée";
+        ? "Synergie " + (pairBonus >= 0 ? "+" : "") + pairBonus.toFixed(1)
+        : "Synergie à mesurer";
       return '<span class="friend-compatibility">' + escapeHtml(teamRecord + " · " + pairRecord) + "</span>";
     }
 
     function renderFriends(rows) {
       const requestsEl = byId("friends-requests");
       const listEl = byId("friends-list");
-      if (!requestsEl || !listEl) return;
+      const sentEl = byId("friends-sent");
+      if (!requestsEl || !listEl || !sentEl) return;
       const incoming = rows.filter(row => row.status === "pending" && row.direction === "in");
       const outgoing = rows.filter(row => row.status === "pending" && row.direction === "out");
       const friends = rows.filter(row => row.status === "accepted");
       requestsEl.innerHTML = incoming.length
         ? incoming.map(row => friendItemHtml(row, "in")).join("")
-        : '<p class="history-empty">Aucune demande en attente.</p>';
-      const parts = [];
-      if (outgoing.length) {
-        parts.push('<p class="friends-subtitle">Demandes envoyées</p>' +
-          outgoing.map(row => friendItemHtml(row, "out")).join(""));
-      }
-      parts.push(friends.length
+        : '<p class="history-empty">Aucune demande reçue.</p>';
+      listEl.innerHTML = friends.length
         ? friends.map(row => friendItemHtml(row, "friend")).join("")
-        : '<p class="history-empty">Aucun ami pour l’instant. Cherche un nom d’utilisateur ci-dessus.</p>');
-      listEl.innerHTML = parts.join("");
+        : '<p class="history-empty">Aucun ami pour l’instant. Cherche un nom d’utilisateur ci-dessus.</p>';
+      sentEl.innerHTML = outgoing.length
+        ? outgoing.map(row => friendItemHtml(row, "out")).join("")
+        : '<p class="history-empty">Aucune demande envoyée.</p>';
+      if (selectedFriend && !friends.some(row => row.user_id === selectedFriend.userId)) {
+        selectedFriend = null;
+        renderFriendDetailEmpty();
+      }
     }
 
     async function searchFriend() {
@@ -1830,7 +1972,7 @@
       const friendshipId = escapeHtml(data.friendship_id || "");
       let actions;
       if (data.status === "friends") {
-        actions = '<button type="button" class="btn btn-small btn-primary" data-friend-action="view" data-user-id="' + userId + '" data-username="' + name + '">Voir le profil</button>';
+        actions = '<button type="button" class="btn btn-small btn-primary" data-friend-action="view" data-user-id="' + userId + '" data-username="' + name + '">Voir les statistiques</button>';
       } else if (data.status === "pending_out") {
         actions = '<span class="friend-note">Demande envoyée</span>' +
           '<button type="button" class="btn btn-small" data-friend-action="cancel" data-friendship-id="' + friendshipId + '">Annuler</button>';
@@ -1874,6 +2016,11 @@
         } else if (action === "cancel" || action === "remove") {
           const { error } = await client.rpc("friends_remove", { p_friendship_id: friendshipId });
           if (error) throw error;
+          if (action === "remove" && selectedFriend && selectedFriend.userId === userId) {
+            selectedFriend = null;
+            friendDetailRequest++;
+            renderFriendDetailEmpty();
+          }
           toast(action === "cancel" ? "Demande annulée." : "Ami retiré.");
         }
         await refreshFriends();
@@ -1924,44 +2071,157 @@
       };
     }
 
-    async function openFriendProfile(userId, username) {
-      if (!userId) return;
-      ensureFriendProfileOverlay();
-      const body = byId("friend-profile-body");
-      const nameEl = byId("friend-profile-name");
-      const titleEl = byId("friend-profile-title");
-      const avatar = byId("friend-profile-avatar");
-      if (nameEl) nameEl.textContent = username || "";
-      if (titleEl) titleEl.textContent = "Profil de " + (username || "l’ami");
-      if (avatar) {
-        avatar.textContent = avatarInitial(username || "?");
-        avatar.style.backgroundColor = avatarColor(username || "?");
-      }
-      if (body) body.innerHTML = '<p class="history-empty">Chargement…</p>';
-      toggle("friend-profile-overlay", true);
+    function renderFriendDetailEmpty() {
+      const empty = byId("friend-detail-empty");
+      const detail = byId("friend-detail");
+      const section = byId("screen-friends");
+      if (empty) empty.classList.remove("hidden");
+      if (detail) detail.classList.add("hidden");
+      if (section) section.classList.remove("friends-detail-active");
+    }
+
+    async function loadFriendPairStats(userId, request) {
+      const summary = byId("friend-shared-stats");
+      const chart = byId("friend-pair-chart");
+      const selector = byId("friend-games-window");
+      if (!summary || !chart || !selector) return;
+      summary.innerHTML = '<p class="history-empty">Chargement de vos statistiques…</p>';
+      chart.innerHTML = "";
       try {
-        const { data, error } = await client.rpc("friends_stats", { p_user_id: userId });
+        const { data, error } = await client.rpc("friends_pair_stats", {
+          p_friend_user_id: userId,
+          p_last_n: Number(selector.value) || 0,
+        });
+        if (request !== friendDetailRequest) return;
         if (error) throw error;
         if (!data || data.error) {
-          if (body) body.innerHTML = '<p class="history-empty">' +
-            (data && data.error === "forbidden"
-              ? "Tu dois être ami avec ce joueur pour voir son profil."
-              : "Profil indisponible.") + "</p>";
+          summary.innerHTML = '<p class="history-empty">Statistiques communes indisponibles.</p>';
+          chart.innerHTML = '<p class="history-empty">Synergie indisponible.</p>';
           return;
         }
-        const stats = friendStatsToStats(data);
-        if (nameEl) nameEl.textContent = data.username || username || "";
-        if (titleEl) titleEl.textContent = "Profil de " + (data.username || username || "l’ami");
-        if (body) {
-          body.innerHTML = statsHtml(stats, {
-            possessive: "son",
-            beloeloHtml: beloEloSectionHtml(stats.beloelo, { idPrefix: "friend-beloelo" }),
-          });
-        }
+        const games = Math.max(0, Number(data.games) || 0);
+        const wins = Math.min(games, Math.max(0, Number(data.wins) || 0));
+        const bonus = Number(data.pair_bonus) || 0;
+        const pairGames = Math.max(0, Number(data.pair_games) || 0);
+        summary.innerHTML =
+          '<div class="friend-shared-kpis">' +
+            '<div><b>' + games + '</b><span>parties ensemble</span></div>' +
+            '<div><b>' + wins + '</b><span>victoires</span></div>' +
+            '<div><b>' + escapeHtml(pctText(wins, games)) + '</b><span>taux de victoire</span></div>' +
+            '<div><b>' + (bonus >= 0 ? "+" : "") + bonus.toFixed(1) + '</b><span>synergie actuelle</span></div>' +
+          '</div>' +
+          '<p class="profile-line friend-shared-note">Synergie BeloElo mesurée sur ' +
+            pairGames + (pairGames === 1 ? " partie cotée." : " parties cotées.") + "</p>";
+        renderEloChart(chart, (Array.isArray(data.history) ? data.history : []).map(point => ({
+          x: Number(point.games),
+          y: Number(point.bonus),
+        })), {
+          title: "Évolution de la synergie BeloElo entre vous",
+          emptyText: "La synergie apparaîtra après votre première partie cotée ensemble.",
+          padding: 2,
+          formatValue: value => (value > 0 ? "+" : "") + value.toFixed(1),
+        });
       } catch (error) {
-        if (body) body.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(error)) + "</p>";
-        console.warn("[friends] profil indisponible :", error);
+        if (request !== friendDetailRequest) return;
+        summary.innerHTML = '<p class="history-empty">' + escapeHtml(humanError(error)) + "</p>";
+        chart.innerHTML = "";
+        console.warn("[friends] statistiques communes indisponibles :", error);
       }
+    }
+
+    async function openFriendProfile(userId, username) {
+      if (!userId) return;
+      ensureFriendsScreen();
+      const request = ++friendDetailRequest;
+      selectedFriend = { userId: userId, username: username || "Joueur" };
+      showFriendsScreen();
+      byId("screen-friends").classList.add("friends-detail-active");
+      const empty = byId("friend-detail-empty");
+      const detail = byId("friend-detail");
+      const title = byId("friend-detail-name");
+      const avatar = byId("friend-detail-avatar");
+      const personal = byId("friend-personal-stats");
+      const ratingChart = byId("friend-rating-chart");
+      const shared = byId("friend-shared-stats");
+      const pairChart = byId("friend-pair-chart");
+      if (empty) empty.classList.add("hidden");
+      if (detail) detail.classList.remove("hidden");
+      if (title) title.textContent = selectedFriend.username;
+      if (avatar) {
+        avatar.textContent = avatarInitial(selectedFriend.username);
+        avatar.style.backgroundColor = avatarColor(selectedFriend.username);
+      }
+      if (personal) personal.innerHTML = '<p class="history-empty">Chargement des statistiques…</p>';
+      if (ratingChart) ratingChart.innerHTML = '<p class="history-empty">Chargement de l’évolution BeloElo…</p>';
+      if (shared) shared.innerHTML = '<p class="history-empty">Chargement de vos statistiques…</p>';
+      if (pairChart) pairChart.innerHTML = "";
+      let requests;
+      try {
+        requests = await Promise.all([
+          client.rpc("friends_stats", { p_user_id: userId }),
+          client.rpc("beloelo_rating_history", { p_user_id: userId }),
+        ]);
+      } catch (error) {
+        if (request !== friendDetailRequest) return;
+        const message = escapeHtml(humanError(error));
+        if (personal) personal.innerHTML = '<p class="history-empty">' + message + "</p>";
+        if (ratingChart) ratingChart.innerHTML = '<p class="history-empty">Évolution BeloElo indisponible.</p>';
+        console.warn("[friends] chargement du profil impossible :", error);
+        await loadFriendPairStats(userId, request);
+        return;
+      }
+      if (request !== friendDetailRequest) return;
+      const statsResult = requests[0];
+      if (statsResult.error) {
+        if (personal) personal.innerHTML = '<p class="history-empty">' +
+          escapeHtml(humanError(statsResult.error)) + "</p>";
+        console.warn("[friends] profil indisponible :", statsResult.error);
+      } else if (!statsResult.data || statsResult.data.error) {
+        if (personal) personal.innerHTML = '<p class="history-empty">Tu dois être ami avec ce joueur pour voir son profil.</p>';
+      } else {
+        const stats = friendStatsToStats(statsResult.data);
+        selectedFriend.username = statsResult.data.username || selectedFriend.username;
+        if (title) title.textContent = selectedFriend.username;
+        if (avatar) {
+          avatar.textContent = avatarInitial(selectedFriend.username);
+          avatar.style.backgroundColor = avatarColor(selectedFriend.username);
+        }
+        if (personal) personal.innerHTML = statsHtml(stats, {
+          possessive: "son",
+          beloeloHtml: beloEloSectionHtml(stats.beloelo, { idPrefix: "friend-beloelo" }),
+        });
+      }
+      const ratingResult = requests[1];
+      if (ratingResult.error) {
+        if (ratingChart) ratingChart.innerHTML = '<p class="history-empty">Évolution BeloElo indisponible.</p>';
+        console.warn("[friends] historique BeloElo indisponible :", ratingResult.error);
+      } else if (ratingChart) {
+        renderEloChart(ratingChart, (Array.isArray(ratingResult.data) ? ratingResult.data : []).map(row => ({
+          x: Number(row.game_count),
+          y: Number(row.rating),
+        })), {
+          title: "Évolution BeloElo de " + selectedFriend.username,
+          emptyText: "L’évolution apparaîtra après sa première partie cotée.",
+          formatValue: value => Math.round(value).toLocaleString("fr-FR"),
+        });
+      }
+      await loadFriendPairStats(userId, request);
+      renderFriendsSelection();
+    }
+
+    function renderFriendsSelection() {
+      const listEl = byId("friends-list");
+      if (!listEl) return;
+      listEl.querySelectorAll(".friend-item").forEach(item => {
+        const button = item.querySelector('[data-friend-action="view"]');
+        const active = Boolean(button && selectedFriend &&
+          button.getAttribute("data-user-id") === selectedFriend.userId);
+        item.classList.toggle("is-selected", active);
+        if (button) {
+          button.setAttribute("aria-pressed", String(active));
+          button.textContent = active ? "Profil affiché" : "Voir les statistiques";
+        }
+      });
     }
 
     // ----------------------------------------------------------------
@@ -2099,14 +2359,9 @@
     document.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;
       setAccountMenuOpen(false);
-      const friendProfile = byId("friend-profile-overlay");
-      if (friendProfile && !friendProfile.classList.contains("hidden")) {
-        toggle("friend-profile-overlay", false);
-        return;
-      }
-      const friendsOverlay = byId("friends-overlay");
-      if (friendsOverlay && !friendsOverlay.classList.contains("hidden")) {
-        toggle("friends-overlay", false);
+      const friendsScreen = byId("screen-friends");
+      if (friendsScreen && !friendsScreen.classList.contains("hidden")) {
+        closeFriends();
         return;
       }
       const historyScreen = byId("screen-history");

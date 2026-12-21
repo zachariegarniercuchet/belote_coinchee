@@ -102,6 +102,14 @@ pris), et enrichit `friends_list()` avec les résultats en équipe et la synergi
 BeloElo, uniquement pour les amitiés acceptées. Elle ne stocke ni n'expose
 l'adresse email.
 
+La migration `20261221223000_beloelo_history_and_friend_stats.sql` (appliquée
+au projet le 21 décembre 2026) ajoute les instantanés
+`beloelo_player_history` et `beloelo_pair_history`. Les notes existantes
+constituent seulement le premier point connu : les parties antérieures à cette
+migration ne peuvent pas être reconstituées. Les courbes commencent donc à ce
+point, puis enregistrent chaque partie cotée suivante. `supabase/setup.sql`
+contient les mêmes tables, triggers et RPC.
+
 ## 3. Brancher le backend Render
 
 Dans Render → le service → **Environment**, ajouter :
@@ -294,6 +302,10 @@ lisibles par les clients.
   apparaît sur le tableau de bord d'accueil et dans le profil. Après le RPC,
   le cache local est mis à jour et l'événement `belote-beloelo-updated`
   rafraîchit l'affichage.
+- `beloelo_player_history` enregistre une note par nombre de parties pour les
+  comptes humains et les bots. `beloelo_pair_history` conserve le bonus cumulé
+  de chaque paire persistante. L'accès aux tables est révoqué ; les courbes
+  passent par des fonctions `security definer` qui vérifient l'UID appelant.
 - Tests ciblés : `tests/test_beloelo.py` (formules, valeurs par défaut, API
   bots, propagation `user_id`/`seat_accounts`, reprises de siège).
 
@@ -302,7 +314,7 @@ lisibles par les clients.
 Le bouton **Amis** n'apparaît que pour un compte connecté. Sur téléphone,
 **Compte** regroupe le profil, les amis, l'historique et la déconnexion ; sur
 écran large, Amis, Historique et Déconnexion restent visibles dans l'en-tête.
-Le panneau Amis (créé par `auth.js`, commun aux deux frontends) permet de :
+La page Amis (créée par `auth.js`, commune aux deux frontends) permet de :
 
 - **chercher un joueur par nom d'utilisateur exact** (insensible à la casse) ;
   aucun annuaire ni recherche partielle n'est exposé, donc on ne découvre un
@@ -311,15 +323,16 @@ Le panneau Amis (créé par `auth.js`, commun aux deux frontends) permet de :
   reçues » et peut l'accepter ou la refuser. Deux demandes réciproques
   s'acceptent automatiquement. Une demande envoyée peut être annulée, un ami
   retiré ;
-- ouvrir la **fiche d'un ami** : BeloElo, parties, victoires, taux de victoire,
+- ouvrir la **fiche d'un ami** : BeloElo et courbe personnelle, parties,
+  victoires, taux de victoire,
   points marqués/adverses, différentiel, réussite des contrats par montant et
   comme preneur, coinches posées/subies et victoires par score cible. Ces
   statistiques sont agrégées côté base ; aucune partie, main, ni reprise de
   donnes d'un ami n'est téléchargée (contrairement à son propre historique).
-- voir dans la liste des amis les victoires et parties jouées ensemble ainsi
-  que la synergie BeloElo de la paire, lorsqu'elle a été mesurée. Les deux
-  indicateurs restent distincts : l'absence de synergie enregistrée n'est pas
-  présentée comme une mauvaise compatibilité.
+- voir les résultats d'équipe et l'évolution de la synergie BeloElo de la paire,
+  filtrés sur les 10, 20, 50 ou toutes les parties communes. Les statistiques
+  de l'accueil affichent aussi la courbe personnelle ; les cinq parties récentes
+  sont compactes et l'historique complet est dans le menu Compte.
 
 Google fournit bien un UID Supabase Auth ; le problème venait de l'absence de
 ligne de profil recherchable. `public.players` associe maintenant ce vrai UID
@@ -351,6 +364,12 @@ projet le 21 décembre 2026 ; même SQL dans `supabase/setup.sql`) :
 - `friends_stats(p_user_id)` → statistiques agrégées calculées depuis
   `game_history` et `beloelo_players` (mêmes règles que `computeStats`) ;
   renvoie `{"error":"forbidden"}` sans amitié acceptée (ou pour soi-même).
+- `beloelo_rating_history(p_user_id)` → points de courbe personnelle ; le
+  compte peut lire sa courbe et celle d'un ami accepté seulement.
+- `friends_pair_stats(p_friend_user_id, p_last_n)` → parties/victoires jouées
+  ensemble et historique de synergie, avec `p_last_n` limité à `10`, `20`, `50`
+  ou `0` (toutes). Une paire non amie, une fenêtre invalide ou un appel invité
+  ne reçoit aucune statistique.
 
 Toutes ces fonctions sont `security definer`, révoquées pour `public` et
 `anon`, exécutables seulement par `authenticated`. Elles vérifient
