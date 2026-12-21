@@ -49,9 +49,10 @@
   puis comparer avant/après à cartes et contrat identiques pour isoler le
   jeu de carte, et en parties complètes pour les enchères. Garder la suite
   de tests petite ; ne pas ajouter un test atomique pour chaque branche.
-- La revue globale reste à faire. Le correctif ciblé de v5 décrit plus bas
-  traite la charge en dernière position et les reprises du partenaire ; il
-  ne constitue pas une refonte des entames, purges ou enchères SA. Le TA
+- La revue globale reste à faire. Les correctifs ciblés de v5 décrits plus
+  bas traitent la charge, les reprises du partenaire et l'affranchissement
+  certain d'une couleur lorsqu'une seule carte extérieure subsiste. Ils ne
+  constituent pas une refonte des entames, purges ou enchères SA. Le TA
   garde sa politique existante.
 
 ## Tests — revue du 19 décembre 2026
@@ -374,6 +375,13 @@ Toute modification de ce jeu partagé exige de refaire le benchmark v1 aussi :
 les anciens résultats restent attachés à leur révision, pas à un nom de bot.
 Brooklyn v5 (`brooklyn_v5`) reprend les ouvertures et le socle de v4, avec
 les priorités de partenaire suivantes (le jeu de v4 reste inchangé) :
+- En SA à l'entame, avec au moins deux cartes dans une couleur, sa meilleure
+  carte maîtresse et une seule carte de cette couleur encore extérieure à la
+  main, autoriser la purge même si la couleur est courte : la carte extérieure
+  doit tomber sous le maître, affranchissant toutes les cartes conservées.
+  Avec A–V et seulement le 10 encore dehors, encaisser A avant V. Utiliser
+  uniquement la main propre et les cartes sorties ; v1/v2/v3/v4 et TA restent
+  inchangés. Cette correction ne généralise pas l'encaissement de tous les as.
 - À l'ouverture ou au changement vers TA, la belote ne suffit plus à
   qualifier une main pauvre : exiger au moins trois cartes immédiatement
   maîtresses OU 30 points estimés au jeu, hors bonus de belote, en plus des

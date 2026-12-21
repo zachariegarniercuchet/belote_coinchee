@@ -72,6 +72,16 @@ class BrooklynBotV5(BrooklynBotV4):
 
     def choose_card(self, hand, trick_state, legal_cards):
         trick = trick_state
+        if not trick.plays and trick.atout is ContractMode.SANS_ATOUT:
+            for suit in Suit:
+                held = [c for c in hand if c.suit == suit]
+                if len(held) < 2 or len(self._unknown_ranks(suit, hand, trick)) != 1:
+                    continue
+                top = min(held, key=lambda c: c.strength_index(trick.atout))
+                if self._is_master(top, trick.atout, trick):
+                    # Cash the master: the only outside card must follow,
+                    # establishing every remaining card in our suit.
+                    self.mode_purge_suits.add(suit)
         if (len(legal_cards) <= 1 or not trick.plays
                 or trick.atout is ContractMode.TOUT_ATOUT):
             return super().choose_card(hand, trick, legal_cards)
