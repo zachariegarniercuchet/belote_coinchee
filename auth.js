@@ -1716,6 +1716,7 @@
     let friendDetailRequest = 0;
     let lastFriendSearch = "";
     let selectedFriend = null;
+    let acceptedFriendIds = new Set();
 
     function ensureFriendsScreen() {
       if (byId("screen-friends")) return;
@@ -1862,6 +1863,29 @@
       const userId = escapeHtml(row.user_id || "");
       const username = row.username || "Joueur";
       const name = escapeHtml(username);
+      const avatar =
+        '<span class="friend-avatar" style="background:' + avatarColor(username) + '">' +
+        escapeHtml(avatarInitial(username)) + "</span>";
+      if (kind === "friend") {
+        const active = selectedFriend && selectedFriend.userId === row.user_id;
+        const activeClass = active ? " is-selected" : "";
+        return '<div class="friend-item friend-entry' + activeClass + '">' +
+          '<button type="button" class="friend-select" aria-pressed="' + Boolean(active) +
+            '" data-friend-action="view" data-user-id="' + userId + '" data-username="' + name + '">' +
+            avatar +
+            '<span class="friend-summary"><span class="friend-name">' + name + "</span>" +
+              friendCompatibilityHtml(row) + "</span>" +
+          "</button>" +
+          '<button type="button" class="friend-remove" title="Retirer ' + name +
+            ' de mes amis" aria-label="Retirer ' + name +
+            ' de mes amis" data-friend-action="remove" data-friendship-id="' + friendshipId +
+            '" data-user-id="' + userId + '">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+              '<path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"></path>' +
+            "</svg>" +
+          "</button>" +
+        "</div>";
+      }
       let actions;
       if (kind === "in") {
         actions =
@@ -1871,21 +1895,10 @@
         actions =
           '<span class="friend-note">En attente</span>' +
           '<button type="button" class="btn btn-small" data-friend-action="cancel" data-friendship-id="' + friendshipId + '">Annuler</button>';
-      } else {
-        const active = selectedFriend && selectedFriend.userId === row.user_id;
-        actions =
-          '<button type="button" class="friend-select" aria-pressed="' + Boolean(active) +
-            '" data-friend-action="view" data-user-id="' + userId + '" data-username="' + name + '">' +
-            (active ? "Profil affiché" : "Voir les statistiques") + "</button>" +
-          '<button type="button" class="btn btn-small" data-friend-action="remove" data-friendship-id="' +
-            friendshipId + '" data-user-id="' + userId + '">Retirer</button>';
       }
-      const compatibility = kind === "friend" ? friendCompatibilityHtml(row) : "";
-      const activeClass = kind === "friend" && selectedFriend && selectedFriend.userId === row.user_id
-        ? " is-selected" : "";
-      return '<div class="friend-item' + activeClass + '">' +
-        '<span class="friend-avatar" style="background:' + avatarColor(username) + '">' + escapeHtml(avatarInitial(username)) + '</span>' +
-        '<span class="friend-summary"><span class="friend-name">' + name + '</span>' + compatibility + '</span>' +
+      return '<div class="friend-item">' +
+        avatar +
+        '<span class="friend-summary"><span class="friend-name">' + name + "</span></span>" +
         '<span class="friend-actions">' + actions + '</span>' +
         '</div>';
     }
@@ -1912,6 +1925,7 @@
       const incoming = rows.filter(row => row.status === "pending" && row.direction === "in");
       const outgoing = rows.filter(row => row.status === "pending" && row.direction === "out");
       const friends = rows.filter(row => row.status === "accepted");
+      acceptedFriendIds = new Set(friends.map(row => String(row.user_id)));
       requestsEl.innerHTML = incoming.length
         ? incoming.map(row => friendItemHtml(row, "in")).join("")
         : '<p class="history-empty">Aucune demande reçue.</p>';
@@ -2132,8 +2146,16 @@
     async function openFriendProfile(userId, username) {
       if (!userId) return;
       ensureFriendsScreen();
+      const friendId = String(userId);
+      if (!acceptedFriendIds.has(friendId)) {
+        await refreshFriends();
+        if (!acceptedFriendIds.has(friendId)) {
+          toast("Les statistiques sont réservées à tes amis.");
+          return;
+        }
+      }
       const request = ++friendDetailRequest;
-      selectedFriend = { userId: userId, username: username || "Joueur" };
+      selectedFriend = { userId: friendId, username: username || "Joueur" };
       showFriendsScreen();
       byId("screen-friends").classList.add("friends-detail-active");
       const empty = byId("friend-detail-empty");
@@ -2217,10 +2239,7 @@
         const active = Boolean(button && selectedFriend &&
           button.getAttribute("data-user-id") === selectedFriend.userId);
         item.classList.toggle("is-selected", active);
-        if (button) {
-          button.setAttribute("aria-pressed", String(active));
-          button.textContent = active ? "Profil affiché" : "Voir les statistiques";
-        }
+        if (button) button.setAttribute("aria-pressed", String(active));
       });
     }
 
