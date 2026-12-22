@@ -1753,7 +1753,8 @@
               '<header class="friend-detail-header">' +
                 '<button type="button" id="btn-friends-list-back" class="btn btn-ghost friends-mobile-back">← Mes amis</button>' +
                 '<span id="friend-detail-avatar" class="friend-avatar friend-detail-avatar" aria-hidden="true">?</span>' +
-                '<div><p class="eyebrow">Profil de l’ami</p><h1 id="friend-detail-name"></h1></div>' +
+                '<div class="friend-detail-identity"><p class="eyebrow">Profil de l’ami</p><h1 id="friend-detail-name"></h1></div>' +
+                '<button type="button" id="btn-friend-remove" class="friend-detail-remove" data-friend-action="remove" title="Retirer cet ami" aria-label="Retirer cet ami">Retirer</button>' +
               '</header>' +
               '<div class="friend-analysis-grid">' +
                 '<section class="friend-analysis-panel">' +
@@ -1800,8 +1801,17 @@
         const action = event.target.closest("[data-friend-action]");
         if (!action) return;
         event.preventDefault();
+        const act = action.getAttribute("data-friend-action");
+        if (act === "view") {
+          selectedFriend = Object.assign({}, selectedFriend || {}, {
+            userId: action.getAttribute("data-user-id"),
+            username: action.getAttribute("data-username"),
+            friendshipId: action.getAttribute("data-friendship-id")
+          });
+        }
+        if (act === "remove" && !confirm("Retirer cet ami de votre liste ?")) return;
         handleFriendAction(
-          action.getAttribute("data-friend-action"),
+          act,
           action.getAttribute("data-friendship-id"),
           action.getAttribute("data-user-id"),
           action.getAttribute("data-username")
@@ -1871,18 +1881,10 @@
         const activeClass = active ? " is-selected" : "";
         return '<div class="friend-item friend-entry' + activeClass + '">' +
           '<button type="button" class="friend-select" aria-pressed="' + Boolean(active) +
-            '" data-friend-action="view" data-user-id="' + userId + '" data-username="' + name + '">' +
+            '" data-friend-action="view" data-user-id="' + userId + '" data-username="' + name + '" data-friendship-id="' + friendshipId + '">' +
             avatar +
             '<span class="friend-summary"><span class="friend-name">' + name + "</span>" +
               friendCompatibilityHtml(row) + "</span>" +
-          "</button>" +
-          '<button type="button" class="friend-remove" title="Retirer ' + name +
-            ' de mes amis" aria-label="Retirer ' + name +
-            ' de mes amis" data-friend-action="remove" data-friendship-id="' + friendshipId +
-            '" data-user-id="' + userId + '">' +
-            '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
-              '<path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"></path>' +
-            "</svg>" +
           "</button>" +
         "</div>";
       }
@@ -2155,7 +2157,7 @@
         }
       }
       const request = ++friendDetailRequest;
-      selectedFriend = { userId: friendId, username: username || "Joueur" };
+      selectedFriend = Object.assign({}, selectedFriend || {}, { userId: friendId, username: username || "Joueur" });
       showFriendsScreen();
       byId("screen-friends").classList.add("friends-detail-active");
       const empty = byId("friend-detail-empty");
@@ -2172,6 +2174,11 @@
       if (avatar) {
         avatar.textContent = avatarInitial(selectedFriend.username);
         avatar.style.backgroundColor = avatarColor(selectedFriend.username);
+      }
+      const btnRemove = byId("btn-friend-remove");
+      if (btnRemove) {
+        btnRemove.setAttribute("data-friendship-id", selectedFriend.friendshipId || "");
+        btnRemove.setAttribute("data-user-id", selectedFriend.userId || "");
       }
       if (personal) personal.innerHTML = '<p class="history-empty">Chargement des statistiques…</p>';
       if (ratingChart) ratingChart.innerHTML = '<p class="history-empty">Chargement de l’évolution BeloElo…</p>';
