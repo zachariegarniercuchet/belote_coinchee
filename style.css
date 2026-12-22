@@ -1511,7 +1511,7 @@ input::placeholder { color: rgba(247,241,227,.4); }
   margin: 30px auto 0;
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(270px, .75fr);
-  align-items: start;
+  align-items: stretch;
   gap: 26px;
 }
 
