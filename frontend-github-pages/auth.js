@@ -1914,9 +1914,9 @@
         ? wins + "/" + games + " victoires ensemble"
         : "Pas encore de partie ensemble";
       const pairRecord = pairGames && Number.isFinite(pairBonus)
-        ? "Synergie " + (pairBonus >= 0 ? "+" : "") + pairBonus.toFixed(1)
-        : "Synergie à mesurer";
-      return '<span class="friend-compatibility">' + escapeHtml(teamRecord + " · " + pairRecord) + "</span>";
+        ? " · Synergie " + (pairBonus >= 0 ? "+" : "") + pairBonus.toFixed(1)
+        : "";
+      return '<span class="friend-compatibility">' + escapeHtml(teamRecord + pairRecord) + "</span>";
     }
 
     function renderFriends(rows) {
