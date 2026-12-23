@@ -124,6 +124,9 @@ class TrainingSolverTests(unittest.TestCase):
         self.assertEqual(card_values(last, Suit.PIQUE, leader=0)[C(Rank.AS, Suit.PIQUE)], 38)
         self.assertEqual(card_values(last, ContractMode.SANS_ATOUT, leader=0)[C(Rank.AS, Suit.PIQUE)], 46)
         self.assertEqual(card_values(last, ContractMode.TOUT_ATOUT, leader=0)[C(Rank.AS, Suit.PIQUE)], 26)
+        # Mode capot : le dernier pli vaut 5 (quatre cartes + bonus).
+        self.assertEqual(card_values(last, Suit.PIQUE, leader=0,
+                                      tricks_only=True)[C(Rank.AS, Suit.PIQUE)], 5)
 
         # Même main : le dix de pique l'emporte à l'atout et en TA, tandis
         # qu'en SA l'as de cœur (19 points) à égalité avec le dix complète.
@@ -276,6 +279,33 @@ class TrainingHintTests(unittest.TestCase):
                     self.assertEqual(session._hint_cards, [serialize.card_id(hands[1][0])])
         finally:
             release.set()
+
+    def test_capot_hint_asks_solver_for_trick_count(self):
+        _room, session, _hands, contract = self.build_session()
+        contract.is_capot = True
+        calls = []
+
+        def fake_solve(all_hands, atout, plays=(), leader=0, legal_cards=None,
+                       tricks_only=False):
+            calls.append(tricks_only)
+            return [legal_cards[0]]
+
+        class FakeSocketIO:
+            def emit(self, *args, **kwargs):
+                pass
+
+        with patch.object(game_session, "solve_best_cards", side_effect=fake_solve), \
+                patch.object(game_session, "socketio", FakeSocketIO()):
+            session._prepare_training_hint(0)
+            deadline = time.time() + 2
+            while time.time() < deadline:
+                with session._lock:
+                    if session._hint_status == "ready":
+                        break
+                time.sleep(0.01)
+        self.assertEqual(calls, [True])
+        with session._lock:
+            self.assertEqual(session._hint_status, "ready")
 
     def test_hint_is_absent_outside_training_mode(self):
         _room, session, _hands, _contract = self.build_session(training_mode=False)
