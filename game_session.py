@@ -15,6 +15,7 @@ On ne modifie aucun fichier du package `belote/` : on le réutilise tel quel.
 
 from __future__ import annotations
 
+import logging
 import random
 import threading
 import time
@@ -43,6 +44,8 @@ LAST_TRICK_EXTRA_PAUSE = 1.0             # seconde supplémentaire pour lire les
 BOT_BID_THINK_RANGE = (0.9, 1.9)     # secondes de "réflexion" simulée d'un bot avant d'enchérir
 BOT_CARD_THINK_RANGE = (0.8, 1.7)    # secondes de "réflexion" simulée d'un bot avant de jouer une carte
 AUTO_CARD_PLAY_DELAY = 0.6          # pause avant de jouer la dernière carte
+
+logger = logging.getLogger(__name__)
 FINAL_BID_READ_PAUSE = 1.5         # laisser lire la dernière annonce avant de quitter les enchères
 REDEAL_STAGE_PAUSE = 1.4            # ramassage puis redistribution après quatre passes
 
@@ -686,6 +689,7 @@ class GameSession:
             cards = [card_id(card) for card in best]
             status = "ready" if cards else "unavailable"
         except Exception:
+            logger.warning("Indice double-dummy indisponible.", exc_info=True)
             cards = []
             status = "unavailable"
         with self._lock:
