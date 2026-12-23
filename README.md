@@ -209,11 +209,11 @@ dans sa seule main, la ou les cartes de valeur double-dummy maximale. L'indice
 est précalculé côté serveur et n'est envoyé qu'au joueur dont c'est le tour ;
 les autres joueurs, le plateau partagé et les spectateurs ne le reçoivent
 jamais. Le solveur C (`belote/dd/`) optimise les points de cartes restants
-(dix de der inclus, belote exclue), ou le nombre de plis pour un capot. La DLL
-Windows est fournie pour le développement local ; Render compile
-`belote/dd/libcoinche_dd.so` via `ziglang` au déploiement (voir
-`belote/dd/README.md`). Sans bibliothèque, le bouton signale simplement que
-l'indice est indisponible.
+(dix de der inclus, belote exclue), ou le nombre de plis pour un capot. Les
+bibliothèques Windows (`libcoinche_dd.dll`) et Linux (`libcoinche_dd.so`,
+compatible glibc 2.17) sont versionnées dans `belote/dd/` ; Render n'a pas
+d'étape de compilation à faire (voir `belote/dd/README.md`). Sans bibliothèque,
+le bouton signale simplement que l'indice est indisponible.
 
 Si l'environnement `.venv` a déjà été préparé, double-cliquer sur
 **`start-server.cmd`**, ou lancer cette commande PowerShell depuis la racine :

@@ -109,7 +109,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `belote/game.py` | `Donne`, `DonneLog`, `Game`, cumul et fin de partie pour le moteur synchrone. |
 | `belote/player.py`, `belote/human_cli.py` | Interface `Player` et joueur humain en console. |
 | `belote/bots/` | Bots classiques et Spark ; catalogue/fabriques dans `registry.py`. `neuro/` : NeuroBot (`neuro_v1`, `neuro_v2`, `neuro_v3`), réseaux appris en inférence NumPy, poids `weights/neuro_v1.npz`, `weights/neuro_v2.npz` et `weights/neuro_v3.npz` versionnés ; test `tests/test_neuro_bot.py`. |
-| `belote/dd/` | Solveur double-dummy C (`dd.c`, `ddlib.c`) et wrapper `ctypes` (`solver.py`), avec modes SA/TA et `tricks_only` pour le capot ; DLL Windows versionnée, `.so` Linux compilé par `render.yaml`. |
+| `belote/dd/` | Solveur double-dummy C (`dd.c`, `ddlib.c`) et wrapper `ctypes` (`solver.py`), avec modes SA/TA et `tricks_only` pour le capot ; DLL Windows et `.so` Linux (glibc 2.17) versionnés. |
 | `cli.py` | Lancement d'une partie en console, humains et bots. |
 | `server.py` | Application Flask, routes HTTP et événements Socket.IO. |
 | `extensions.py` | Instance Socket.IO partagée, mode `threading` et configuration CORS. |
@@ -844,8 +844,10 @@ autres joueurs, au plateau ni aux spectateurs. Toute nouvelle position jette le
 résultat périmé. Le solveur C (`belote/dd/`) reçoit les quatre mains, le pli en
 cours et le contrat ; il maximise les points de cartes restants de l'équipe
 (dix de der inclus, belote exclue) ou, pour un capot, le nombre de plis
-(`tricks_only`). Si la bibliothèque est absente, le bouton signale l'indice
-indisponible ; le déploiement Render compile `libcoinche_dd.so` via `ziglang`.
+(`tricks_only`). Les bibliothèques `libcoinche_dd.dll` (Windows) et
+`libcoinche_dd.so` (Linux, glibc 2.17) sont versionnées : Render n'a pas besoin
+de compiler le solveur. Si la bibliothèque est absente, le bouton signale
+l'indice indisponible et l'erreur est journalisée.
 
 Les salons et parties sont stockés en mémoire : un redémarrage perd leur
 état ; l'architecture actuelle suppose un seul processus serveur. Variables
