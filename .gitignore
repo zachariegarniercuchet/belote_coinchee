@@ -10,9 +10,11 @@ belote/bots/weights/*.bin
 belote/bots/weights/*.pkl
 belote/bots/weights/*.safetensors
 
-# Sorties de compilation du solveur double-dummy (le .dll Windows reste
-# versionné pour le développement local ; Render compile le .so au déploiement).
+# Sorties de compilation du solveur double-dummy. Les bibliothèques Windows
+# (.dll) et Linux (.so, glibc 2.17) sont versionnées pour que le serveur local
+# comme Render puissent charger le solveur sans compilation au déploiement.
 belote/dd/*.so
+!belote/dd/libcoinche_dd.so
 belote/dd/*.dylib
 belote/dd/*.pdb
 belote/dd/*.lib

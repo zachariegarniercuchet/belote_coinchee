@@ -3,7 +3,7 @@ services:
     name: belote-coinchee
     env: python
     plan: free
-    buildCommand: pip install -r requirements.txt ziglang && python -m ziglang cc -O3 -shared -fPIC -o belote/dd/libcoinche_dd.so belote/dd/ddlib.c
+    buildCommand: pip install -r requirements.txt
     startCommand: python server.py
     envVars:
       - key: PYTHON_VERSION

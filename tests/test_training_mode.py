@@ -8,6 +8,7 @@ auth.js).
 Lancer depuis la racine : python -B -m unittest discover -s tests -p test_training_mode.py
 """
 
+import sys
 import threading
 import time
 import unittest
@@ -17,7 +18,7 @@ from unittest.mock import patch
 
 from belote.bidding import BiddingState, Contract
 from belote.cards import Card, ContractMode, Rank, Suit
-from belote.dd import best_cards, card_values, is_available
+from belote.dd import best_cards, card_values, is_available, lib_path
 from belote.trick import TrickState, legal_cards
 import game_session
 from game_session import GameSession
@@ -108,6 +109,16 @@ class TrainingLobbyTests(unittest.TestCase):
             body_start = source[start:start + 400]
             self.assertIn("if (!state || !state.game_over) return;", body_start)
             self.assertIn("if (state.training_mode) return;", body_start)
+
+
+class TrainingSolverLibraryTests(unittest.TestCase):
+    def test_solver_library_is_packaged_for_supported_platforms(self):
+        # Les binaires Windows et Linux sont versionnés : un déploiement ne doit
+        # pas se contenter de passer les tests solveur par simple absence de
+        # bibliothèque (le mode entraînement resterait alors inutilisable).
+        if sys.platform.startswith(("win", "linux")):
+            self.assertTrue(lib_path().is_file(), lib_path())
+            self.assertTrue(is_available(), lib_path())
 
 
 @unittest.skipUnless(is_available(), "bibliothèque double-dummy absente")
