@@ -294,6 +294,8 @@ def purge_expired_rooms(now: float | None = None) -> list[str]:
             continue
         rooms.remove(room.code)
         closed.append(room.code)
+    if closed:
+        socketio.emit("public_rooms", {"rooms": rooms.public_rooms()})
     return closed
 
 
@@ -326,8 +328,13 @@ def on_create_room(data):
         sid_info[request.sid] = {"code": room.code, "name": name,
                                  "user_id": _client_user_id(data)}
     socketio.emit("room_created", {"code": room.code, "name": name,
-                                   "visibility": room.visibility}, to=request.sid)
+                                    "visibility": room.visibility}, to=request.sid)
     _emit_lobby_update(room)
+    # Un salon public doit apparaître dans l'annuaire de tous les clients
+    # déjà connectés (sinon il faut rafraîchir manuellement, notamment sur
+    # téléphone), sans attendre une demande explicite list_public_rooms.
+    if room.visibility == "public":
+        socketio.emit("public_rooms", {"rooms": rooms.public_rooms()})
 
 
 @socketio.on("list_public_rooms")
@@ -379,6 +386,8 @@ def on_join_lobby(data):
 
     socketio.emit("lobby_joined", room.lobby_state(request.sid), to=request.sid)
     _emit_lobby_update(room)
+    if room.visibility == "public":
+        socketio.emit("public_rooms", {"rooms": rooms.public_rooms()})
     if room.game_session:
         room.game_session.broadcast()
         # Déclaration temporaire : relance le popup manqué et livre le texte
