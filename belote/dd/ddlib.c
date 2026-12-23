@@ -4,12 +4,13 @@
  * Même algorithme et mêmes règles que dd.c (on l'inclut tel quel, son main est renommé).
  *
  * Compilation :
- *   Windows : python -m ziglang cc -O3 -shared -o bin/coinche_ddlib.dll src/csolver/ddlib.c
- *   Linux   : gcc -O3 -march=x86-64-v3 -shared -fPIC -o bin/libcoinche_dd.so src/csolver/ddlib.c
+ *   Windows : python -m ziglang cc -O3 -shared -o belote/dd/libcoinche_dd.dll belote/dd/ddlib.c
+ *   Linux   : python -m ziglang cc -O3 -shared -fPIC -o belote/dd/libcoinche_dd.so belote/dd/ddlib.c
  *
  * Convention de valeur : points de cartes (dix de der compris, belote non comprise) que le CAMP du
  * joueur au trait marque d'ici la fin de la donne, plis déjà terminés exclus, cartes du pli en
- * cours comprises. Jeu parfait des deux camps, les 4 mains connues.
+ * cours comprises. Jeu parfait des deux camps, les 4 mains connues. Avec tricks_only (capot),
+ * chaque carte vaut 1 et le dernier pli 1 : la valeur maximise le nombre de plis.
  */
 #define main dd_main_unused
 #include "dd.c"

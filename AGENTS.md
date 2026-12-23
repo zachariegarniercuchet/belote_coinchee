@@ -109,6 +109,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `belote/game.py` | `Donne`, `DonneLog`, `Game`, cumul et fin de partie pour le moteur synchrone. |
 | `belote/player.py`, `belote/human_cli.py` | Interface `Player` et joueur humain en console. |
 | `belote/bots/` | Bots classiques et Spark ; catalogue/fabriques dans `registry.py`. `neuro/` : NeuroBot (`neuro_v1`, `neuro_v2`, `neuro_v3`), réseaux appris en inférence NumPy, poids `weights/neuro_v1.npz`, `weights/neuro_v2.npz` et `weights/neuro_v3.npz` versionnés ; test `tests/test_neuro_bot.py`. |
+| `belote/dd/` | Solveur double-dummy C (`dd.c`, `ddlib.c`) et wrapper `ctypes` (`solver.py`), avec modes SA/TA et `tricks_only` pour le capot ; DLL Windows versionnée, `.so` Linux compilé par `render.yaml`. |
 | `cli.py` | Lancement d'une partie en console, humains et bots. |
 | `server.py` | Application Flask, routes HTTP et événements Socket.IO. |
 | `extensions.py` | Instance Socket.IO partagée, mode `threading` et configuration CORS. |
@@ -136,6 +137,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `tests/test_lobby.py` | Un parcours Socket.IO : changement de siège, bot restauré, conflit simultané, homonymes et reconnexion. |
 | `tests/test_spectators.py` | Salon public : annuaire avec créateur, spectateur sans main, reprise d'un siège de bot entre deux donnes, témoin privé, fermeture automatique des salons abandonnés. |
 | `tests/test_time_control.py` | Échiquier de temps du salon : réglage partagé et verrouillé au démarrage, coup forcé par le bot de secours, joueur viré quand son temps total est épuisé. |
+| `tests/test_training_mode.py` | Mode entraînement : réglage partagé/verrouillé, absence d'historique dans les deux frontends, valeurs double-dummy SA/TA/capot, légalité et indice privé asynchrone invalidé à chaque position. |
 | `tests/test_supabase_config.py` | Injection des clés Supabase dans la page, repli invité sans configuration et service de `auth.js`. |
 | `tests/test_room_links.py` | QR code et lien de partage : URL publique déduite de l'hôte de la requête (Render), IP Wi-Fi en local et surcharge `PUBLIC_BASE_URL`. |
 | `requirements.txt` | Dépendances web : Flask, Flask-SocketIO et qrcode avec Pillow ; NumPy pour NeuroBot (chargé seulement à la création du bot). |
@@ -197,6 +199,7 @@ Tests de l'automatisme web (avec les dépendances de `requirements.txt`) :
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p test_lobby.py
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p test_spectators.py
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p test_time_control.py
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -p test_training_mode.py
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p test_supabase_config.py
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests -p test_room_links.py
 ```
@@ -825,6 +828,24 @@ de der compris (100 en cas de capot), sans les primes de contrat.
 dans le frontend. Ces données ne sont envoyées qu'au récapitulatif.
 Le champ `claimed` signale les fins tablées dont les derniers plis ont été
 résolus automatiquement, afin de distinguer cette résolution du jeu effectif.
+
+Le **mode entraînement** est un réglage du salon (`#training-mode`,
+`set_training_mode`, `Room.training_mode`) verrouillé pendant une partie et
+capturé par `GameSession`. Ces parties ne sont jamais enregistrées dans
+`game_history` ni comptées pour les statistiques ou BeloElo : garde en tête de
+`api.recordGameEnd` dans les deux `auth.js`. Chaque joueur humain voit un petit
+bouton `?` près de son marqueur (ou dans `#phone-training-slot` en mode
+manette), grisé hors de son tour de carte et remis à zéro après son coup ; un
+clic révèle dans sa main les cartes de valeur double-dummy maximale. L'indice
+est calculé côté serveur en tâche de fond dès qu'un humain doit jouer
+(`GameSession._prepare_training_hint`), stocké sous clé de position et envoyé
+uniquement dans l'état privé du siège au trait (`training_hint`), jamais aux
+autres joueurs, au plateau ni aux spectateurs. Toute nouvelle position jette le
+résultat périmé. Le solveur C (`belote/dd/`) reçoit les quatre mains, le pli en
+cours et le contrat ; il maximise les points de cartes restants de l'équipe
+(dix de der inclus, belote exclue) ou, pour un capot, le nombre de plis
+(`tricks_only`). Si la bibliothèque est absente, le bouton signale l'indice
+indisponible ; le déploiement Render compile `libcoinche_dd.so` via `ziglang`.
 
 Les salons et parties sont stockés en mémoire : un redémarrage perd leur
 état ; l'architecture actuelle suppose un seul processus serveur. Variables

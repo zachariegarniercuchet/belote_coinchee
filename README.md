@@ -198,6 +198,23 @@ récupérables, belotes TA, crédits du partenaire dépensés une seule fois.
 Ces nouvelles heuristiques restent à calibrer ; les anciens résultats de
 benchmark concernent uniquement le jeu antérieur à quatre contrats.
 
+### Mode entraînement
+
+Dans le salon, cocher **Mode entraînement** avant de démarrer la partie. Ces
+parties restent hors historique : ni statistiques ni BeloElo, même avec un
+compte connecté. Pendant la partie, chaque joueur humain dispose d'un bouton
+`?` près de son marqueur (ou dans le panneau téléphone en mode manette) : il
+est grisé hors de son tour, se remet à zéro après son coup et révèle au clic,
+dans sa seule main, la ou les cartes de valeur double-dummy maximale. L'indice
+est précalculé côté serveur et n'est envoyé qu'au joueur dont c'est le tour ;
+les autres joueurs, le plateau partagé et les spectateurs ne le reçoivent
+jamais. Le solveur C (`belote/dd/`) optimise les points de cartes restants
+(dix de der inclus, belote exclue), ou le nombre de plis pour un capot. La DLL
+Windows est fournie pour le développement local ; Render compile
+`belote/dd/libcoinche_dd.so` via `ziglang` au déploiement (voir
+`belote/dd/README.md`). Sans bibliothèque, le bouton signale simplement que
+l'indice est indisponible.
+
 Si l'environnement `.venv` a déjà été préparé, double-cliquer sur
 **`start-server.cmd`**, ou lancer cette commande PowerShell depuis la racine :
 
