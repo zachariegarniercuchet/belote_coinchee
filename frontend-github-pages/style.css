@@ -592,7 +592,9 @@ input::placeholder { color: rgba(247,241,227,.4); }
   box-shadow: 0 2px 5px rgba(0,0,0,.45);
   transition: opacity .12s, background .12s, box-shadow .12s;
 }
-.seat-marker .training-hint-btn { position: absolute; right: -6px; bottom: -6px; z-index: 4; }
+.seat-marker .training-hint-btn { position: absolute; right: -6px; top: -6px; bottom: auto; z-index: 4; }
+.seat-marker.has-training-hint.dealer::after { right: auto; left: -8px; }
+#board-panel .table-felt.claim-visible .seat-marker.has-training-hint { position: relative; }
 .training-hint-btn:disabled { opacity: .35; filter: grayscale(1); cursor: default; box-shadow: none; }
 .training-hint-btn.is-revealed { background: var(--gold-light); box-shadow: 0 0 10px rgba(240,198,116,.8); }
 .training-hint-btn.is-pending { animation: training-hint-pulse .9s ease-in-out infinite; }

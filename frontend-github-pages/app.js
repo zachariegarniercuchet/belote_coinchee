@@ -652,6 +652,7 @@
     trainingHintKey = null;
     trainingHintRevealed = false;
     if (trainingHintButton && trainingHintButton.parentElement) {
+      trainingHintButton.parentElement.classList.remove("has-training-hint");
       trainingHintButton.parentElement.removeChild(trainingHintButton);
     }
     document.getElementById("training-badge").classList.add("hidden");
@@ -1548,6 +1549,7 @@
     if (!seated) {
       trainingHintRevealed = false;
       if (trainingHintButton && trainingHintButton.parentElement) {
+        trainingHintButton.parentElement.classList.remove("has-training-hint");
         trainingHintButton.parentElement.removeChild(trainingHintButton);
       }
       return;
@@ -1557,7 +1559,13 @@
     const host = controllerMode
       ? document.getElementById("phone-training-slot")
       : document.getElementById("seat-marker-" + state.your_seat);
-    if (host && btn.parentElement !== host) host.appendChild(btn);
+    if (host && btn.parentElement !== host) {
+      if (btn.parentElement) btn.parentElement.classList.remove("has-training-hint");
+      host.appendChild(btn);
+    }
+    if (host && host.classList.contains("seat-marker")) {
+      host.classList.add("has-training-hint");
+    }
     const active = !!(state.your_turn && state.waiting_kind === "card");
     const hint = state.training_hint || null;
     const status = hint && hint.status;
