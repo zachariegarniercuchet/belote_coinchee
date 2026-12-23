@@ -9,3 +9,11 @@ belote/bots/weights/*.onnx
 belote/bots/weights/*.bin
 belote/bots/weights/*.pkl
 belote/bots/weights/*.safetensors
+
+# Sorties de compilation du solveur double-dummy (le .dll Windows reste
+# versionné pour le développement local ; Render compile le .so au déploiement).
+belote/dd/*.so
+belote/dd/*.dylib
+belote/dd/*.pdb
+belote/dd/*.lib
+belote/dd/*.exp
