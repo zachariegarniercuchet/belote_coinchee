@@ -469,6 +469,15 @@ input::placeholder { color: rgba(247,241,227,.4); }
 .lobby-settings { margin: 18px 0; }
 .row { display: flex; align-items: center; justify-content: space-between; font-size: 14px; margin-bottom: 10px; }
 .row select { width: auto; padding: 8px 10px; }
+.training-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+.training-row input[type="checkbox"]:disabled { cursor: default; opacity: .6; }
+.hint.small.training-hint { text-align: left; word-break: normal; line-height: 1.4; margin: -4px 0 10px; }
 
 /* ---------- Jeu : coque plein écran portrait (100dvh, sans scroll) ---------- */
 #screen-game {
@@ -565,6 +574,30 @@ input::placeholder { color: rgba(247,241,227,.4); }
 
 /* Horloges : temps total restant par joueur, et décompte du coup en cours. */
 .seat-marker .seat-clock { margin-top: 2px; font-size: 11px; font-weight: 700; letter-spacing: .3px; opacity: .85; font-variant-numeric: tabular-nums; }
+
+/* Mode entraînement : bouton d'indice privé, grisé hors de son tour. */
+.training-hint-btn {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 5px rgba(0,0,0,.45);
+  transition: opacity .12s, background .12s, box-shadow .12s;
+}
+.seat-marker .training-hint-btn { position: absolute; right: -6px; bottom: -6px; z-index: 4; }
+.training-hint-btn:disabled { opacity: .35; filter: grayscale(1); cursor: default; box-shadow: none; }
+.training-hint-btn.is-revealed { background: var(--gold-light); box-shadow: 0 0 10px rgba(240,198,116,.8); }
+.training-hint-btn.is-pending { animation: training-hint-pulse .9s ease-in-out infinite; }
+@keyframes training-hint-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .training-hint-btn.is-pending { animation: none; } }
 .turn-clock { font-weight: 700; font-variant-numeric: tabular-nums; }
 .turn-clock.urgent { color: #ff7a6b; animation: turn-clock-pulse 1s ease-in-out infinite; }
 @keyframes turn-clock-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
@@ -625,8 +658,8 @@ input::placeholder { color: rgba(247,241,227,.4); }
   background: var(--cream);
   color: var(--ink);
   font-weight: 800;
-  font-size: 16px;
-  padding: 7px 14px;
+  font-size: 20px;
+  padding: 9px 18px;
   border-radius: 12px;
   white-space: nowrap;
   box-shadow: 0 4px 10px rgba(0,0,0,.35);
@@ -784,6 +817,23 @@ input::placeholder { color: rgba(247,241,227,.4); }
   white-space: nowrap;
 }
 .phone-panel .spectator-badge { margin-left: 0; }
+
+/* Mode entraînement : badge public et emplacement du bouton sur téléphone. */
+.training-badge {
+  margin-left: auto;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(127,216,166,.16);
+  border: 1px solid rgba(127,216,166,.45);
+  color: #a9e6c6;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.training-badge:not(.hidden) ~ .spectator-badge:not(.hidden) { margin-left: 0; }
+.phone-training-slot { display: flex; justify-content: flex-end; }
+.phone-training-slot:empty { display: none; }
+.phone-panel .training-hint-btn { width: 26px; height: 26px; font-size: 14px; }
 
 /* Reprise d'un siège de bot par un spectateur, entre deux donnes. */
 .takeover-slot {
@@ -961,6 +1011,12 @@ input::placeholder { color: rgba(247,241,227,.4); }
 }
 
 .playing-card.legal { transform: rotate(var(--r, 0deg)) translateY(calc(var(--y, 0px) - 12px)); box-shadow: 0 8px 16px rgba(217,164,65,.5); border: 2px solid var(--gold); }
+.hand-cards .playing-card.best-hint {
+  transform: rotate(var(--r, 0deg)) translateY(calc(var(--y, 0px) - 18px));
+  border: 2px solid var(--gold-light);
+  box-shadow: 0 0 0 2px rgba(240,198,116,.55), 0 0 18px 4px rgba(240,198,116,.8);
+  z-index: 10 !important;
+}
 .playing-card.disabled { opacity: .4; filter: grayscale(.4); }
 .playing-card.dragging {
   opacity: .95;
@@ -1457,6 +1513,7 @@ input::placeholder { color: rgba(247,241,227,.4); }
   .table-felt { min-height: 0; border-width: 3px; border-radius: 14px; }
   .seat-marker { font-size: 10px; padding: 4px 6px; }
   .seat-marker .seat-avatar { --avatar-size: 18px; }
+  .seat-marker .training-hint-btn { width: 17px; height: 17px; font-size: 10px; }
   .seat-marker[data-position="0"] { left: 12%; }
   .tricks-info { font-size: 11px; padding: 5px 8px; }
   .info-strip { margin-top: 6px; }

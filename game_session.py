@@ -25,6 +25,7 @@ from belote.bidding import BiddingState
 from belote.bots import DEFAULT_BOT_ID, create_bot, get_bot_info, get_bot_name, is_valid_bot
 from belote.cards import Rank, cut_deck, deal, new_shuffled_deck
 from belote.claim import find_claim, play_claim
+from belote.dd import best_cards as solve_best_cards
 from belote.game import DonneLog, Game
 from belote.player import Player
 from belote.scoring import (compute_donne_score, find_belotes, belote_points_by_team,
@@ -389,6 +390,13 @@ class GameSession:
         # que celui déjà affiché.
         self._broadcast_lock = threading.RLock()
         self._state_seq = 0
+        # Indice double-dummy du tour de carte courant (mode entraînement).
+        # La clé identifie la position exacte ; tout résultat d'une clé périmée
+        # est jeté et n'est jamais diffusé.
+        self._hint_key = None
+        self._hint_generation = 0
+        self._hint_status = "none"
+        self._hint_cards: list[str] = []
 
         # Réglages figés au démarrage : échiquier de temps (secondes, 0 =
         # illimité) et choix de bots — priorité à l'argument explicite, sinon
@@ -402,6 +410,7 @@ class GameSession:
             room_choices = dict(room.bot_choices)
             self.move_time_limit = int(room.move_time_limit or 0)
             self.total_time_limit = int(room.total_time_limit or 0)
+            self.training_mode = bool(room.training_mode)
         if self.total_time_limit:
             self._clocks = {p: float(self.total_time_limit) for p in PLAYER_SEATS}
         if bot_ids:
@@ -597,12 +606,120 @@ class GameSession:
 
         Seul un siège tenu par un humain est chronométré : un bot choisit sans
         attendre, et le décompte reprendra si un joueur reprend ce siège.
+        En mode entraînement, lance aussi le précalcul privé de l'indice.
         """
         if not isinstance(self.players.get(seat), NetworkPlayer):
             self.ctx.turn_deadline = None
+            self._invalidate_training_hint()
             return
         budget = self._turn_budget(seat)
         self.ctx.turn_deadline = time.time() + budget if budget is not None else None
+        if self.ctx.waiting_kind == "card":
+            self._prepare_training_hint(seat)
+        else:
+            self._invalidate_training_hint()
+
+    # --- Mode entraînement : indice double-dummy ---------------------------
+
+    def _invalidate_training_hint(self):
+        with self._lock:
+            self._hint_key = None
+            self._hint_generation += 1
+            self._hint_status = "none"
+            self._hint_cards = []
+
+    def _position_hint_key(self, seat, hands, trick, contract, legal):
+        """Clé exacte de la position à évaluer (change dès qu'un coup est joué)."""
+        return (
+            self.game_id,
+            self.ctx.donne_number,
+            seat,
+            contract.suit.name,
+            bool(contract.is_capot),
+            trick.leader,
+            tuple((p, card_id(c)) for p, c in trick.plays),
+            tuple(
+                tuple(sorted(card_id(c) for c in hands.get(p, ())))
+                for p in PLAYER_SEATS
+            ),
+            tuple(sorted(card_id(c) for c in (legal or ()))),
+        )
+
+    def _prepare_training_hint(self, seat: int):
+        ctx = self.ctx
+        if (not self.training_mode or ctx.waiting_kind != "card"
+                or not isinstance(self.players.get(seat), NetworkPlayer)):
+            self._invalidate_training_hint()
+            return
+        trick = ctx.current_trick
+        bidding = ctx.bidding_state
+        contract = (bidding.contract
+                    if bidding and bidding.finished and bidding.contract else None)
+        legal = list(ctx.pending_legal_cards or [])
+        hands = {p: list(ctx.hands.get(p, [])) for p in PLAYER_SEATS}
+        if trick is None or contract is None or not legal or not hands.get(seat):
+            self._invalidate_training_hint()
+            return
+        key = self._position_hint_key(seat, hands, trick, contract, legal)
+        with self._lock:
+            if (self._hint_key == key
+                    and self._hint_status in ("pending", "ready", "unavailable")):
+                return
+            self._hint_generation += 1
+            generation = self._hint_generation
+            self._hint_key = key
+            self._hint_status = "pending"
+            self._hint_cards = []
+        threading.Thread(
+            target=self._compute_training_hint,
+            args=(key, generation, seat, hands, contract.suit,
+                  bool(contract.is_capot), list(trick.plays), trick.leader, legal),
+            daemon=True,
+            name="belote-dd-hint",
+        ).start()
+
+    def _compute_training_hint(self, key, generation, seat, hands, atout,
+                               is_capot, plays, leader, legal):
+        try:
+            best = solve_best_cards(hands, atout, plays=plays, leader=leader,
+                                    legal_cards=legal, tricks_only=is_capot)
+            cards = [card_id(card) for card in best]
+            status = "ready" if cards else "unavailable"
+        except Exception:
+            cards = []
+            status = "unavailable"
+        with self._lock:
+            if self._hint_key != key or self._hint_generation != generation:
+                return
+            if self._stop or self.finished:
+                return
+            if (self.ctx.waiting_seat != seat or self.ctx.waiting_kind != "card"
+                    or not isinstance(self.players.get(seat), NetworkPlayer)):
+                return
+            self._hint_status = status
+            self._hint_cards = cards
+        self.broadcast()
+
+    def _training_hint_payload(self, seat: int, your_turn: bool):
+        """Indice du joueur au trait uniquement ; jamais pour les autres sièges."""
+        ctx = self.ctx
+        if not self.training_mode or not your_turn or ctx.waiting_kind != "card":
+            return None
+        trick = ctx.current_trick
+        bidding = ctx.bidding_state
+        contract = (bidding.contract
+                    if bidding and bidding.finished and bidding.contract else None)
+        if trick is None or contract is None:
+            return None
+        hands = {p: ctx.hands.get(p, []) for p in PLAYER_SEATS}
+        key = self._position_hint_key(seat, hands, trick, contract,
+                                      ctx.pending_legal_cards or [])
+        with self._lock:
+            if self._hint_key != key:
+                return {"status": "pending", "cards": []}
+            status = self._hint_status
+            cards = list(self._hint_cards) if status == "ready" else []
+        return {"status": status, "cards": cards}
 
     def arm_fallback_bots(self):
         """Prépare, pour chaque siège humain, le bot de secours du temps par coup.
@@ -936,6 +1053,7 @@ class GameSession:
             "dealer": ctx.dealer,
             "donne_number": ctx.donne_number,
             "target_score": self.game.target_score,
+            "training_mode": self.training_mode,
             "cumulative_scores": {
                 "0": self.game.cumulative_scores.get(0, 0),
                 "1": self.game.cumulative_scores.get(1, 0),
@@ -1027,6 +1145,9 @@ class GameSession:
                 if your_turn and ctx.waiting_kind == "card" and ctx.pending_legal_cards else []
             ),
         })
+        hint = self._training_hint_payload(seat, your_turn)
+        if hint is not None:
+            payload["training_hint"] = hint
         return payload
 
     def broadcast(self):

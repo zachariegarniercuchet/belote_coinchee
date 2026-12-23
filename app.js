@@ -121,6 +121,12 @@
   // Écart heure serveur - heure navigateur (secondes), pour afficher les
   // décomptes sans dépendre de l'horloge de l'appareil.
   let clockOffset = 0;
+  // Mode entraînement : indice de meilleure carte, privé et révélé uniquement
+  // après un clic du joueur au trait. La clé du tour remet l'affichage à zéro
+  // dès que la position publique change.
+  let trainingHintKey = null;
+  let trainingHintRevealed = false;
+  let trainingHintButton = null;
 
   // Bulles d'annonce (enchères / coinche) : elles restent affichées tant que
   // dure la phase d'enchères (la nouvelle annonce d'un joueur remplace la
@@ -469,6 +475,16 @@
       target_score: parseInt(document.getElementById("target-score").value, 10),
     });
   });
+  const trainingModeToggle = document.getElementById("training-mode");
+  if (trainingModeToggle) {
+    trainingModeToggle.addEventListener("change", () => {
+      if (!roomCode) return;
+      socket.emit("set_training_mode", {
+        code: roomCode,
+        training_mode: !!trainingModeToggle.checked,
+      });
+    });
+  }
 
   function renderSeats(state) {
     lastLobbyState = state;
@@ -602,6 +618,11 @@
       document.getElementById("target-score").value = String(state.target_score);
     }
     syncTimeControl(state);
+    const trainingToggle = document.getElementById("training-mode");
+    if (trainingToggle) {
+      trainingToggle.checked = !!state.training_mode;
+      trainingToggle.disabled = !!state.game_in_progress;
+    }
 
     if (state.game_in_progress && !seatLost) {
       showScreen("screen-game");
@@ -642,6 +663,12 @@
     lastTrickAnimationKey = null;
     bidBubbleState.donne = null;
     bidFormState.key = null;
+    trainingHintKey = null;
+    trainingHintRevealed = false;
+    if (trainingHintButton && trainingHintButton.parentElement) {
+      trainingHintButton.parentElement.removeChild(trainingHintButton);
+    }
+    document.getElementById("training-badge").classList.add("hidden");
     document.getElementById("donne-recap").classList.remove("recap-final");
     ["donne-recap", "claim-notice", "last-trick-popup"].forEach(id =>
       document.getElementById(id).classList.add("hidden"));
@@ -901,6 +928,11 @@
     } else if (state.your_seat === "board") {
       mySeatChosen = "board";
     }
+    const turnKey = trainingTurnKey(state);
+    if (turnKey !== trainingHintKey) {
+      trainingHintKey = turnKey;
+      trainingHintRevealed = false;
+    }
 
     document.getElementById("game-code").textContent = roomCode;
     document.getElementById("score-a").textContent = state.cumulative_scores["0"];
@@ -941,6 +973,7 @@
     } else if (!isBoard) {
       renderHandPanel(state);
     }
+    renderTrainingControls(state);
 
     renderClaim(state);
     renderDonneRecap(state);
@@ -1457,6 +1490,114 @@
     });
   }
 
+  // ------------------------------------------------------------------
+  // Mode entraînement : indice double-dummy privé, affiché au clic
+  // ------------------------------------------------------------------
+  function trainingTurnKey(state) {
+    if (!state || !state.training_mode || !Number.isInteger(state.your_seat)) return null;
+    if (!state.your_turn || state.waiting_kind !== "card") return null;
+    const trick = (state.current_trick || [])
+      .map(play => play.seat + ":" + play.card.id).join(",");
+    const contract = state.contract
+      ? state.contract.player + ":" + state.contract.points + ":" + state.contract.suit : "";
+    const tricks = state.tricks_won_this_donne || {};
+    return [
+      state.game_id, state.donne_number, state.your_seat, contract,
+      state.waiting_seat, trick, tricks["0"], tricks["1"],
+      (state.hand_counts || {})[String(state.your_seat)],
+    ].join("|");
+  }
+
+  function trainingBestCardIds(state) {
+    if (!trainingHintRevealed) return null;
+    const hint = state && state.training_hint;
+    if (!hint || hint.status !== "ready" || !Array.isArray(hint.cards)) return null;
+    return new Set(hint.cards);
+  }
+
+  function refreshTrainingHighlight() {
+    const best = trainingBestCardIds(lastRenderedState);
+    document.querySelectorAll("#hand-cards .playing-card").forEach(el => {
+      el.classList.toggle("best-hint", !!best && best.has(el.dataset.cardId));
+    });
+  }
+
+  function ensureTrainingHintButton() {
+    if (trainingHintButton) return trainingHintButton;
+    const btn = document.createElement("button");
+    btn.id = "training-hint-btn";
+    btn.type = "button";
+    btn.className = "training-hint-btn";
+    btn.textContent = "?";
+    btn.title = "Afficher la meilleure carte (mode entraînement)";
+    btn.setAttribute("aria-label", "Afficher la meilleure carte à jouer");
+    btn.setAttribute("aria-pressed", "false");
+    btn.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleTrainingHint();
+    });
+    trainingHintButton = btn;
+    return btn;
+  }
+
+  function toggleTrainingHint() {
+    const state = lastRenderedState;
+    if (!state || !state.training_mode) return;
+    if (!(state.your_turn && state.waiting_kind === "card")) return;
+    const hint = state.training_hint;
+    if (hint && hint.status === "unavailable") {
+      showToast("Indice indisponible pour cette position.");
+      return;
+    }
+    trainingHintRevealed = !trainingHintRevealed;
+    refreshTrainingHighlight();
+    renderTrainingControls(state);
+  }
+
+  function renderTrainingControls(state) {
+    const badge = document.getElementById("training-badge");
+    if (badge) badge.classList.toggle("hidden", !state.training_mode);
+    const seated = state.training_mode && Number.isInteger(state.your_seat);
+    if (!seated) {
+      trainingHintRevealed = false;
+      if (trainingHintButton && trainingHintButton.parentElement) {
+        trainingHintButton.parentElement.removeChild(trainingHintButton);
+      }
+      return;
+    }
+    const btn = ensureTrainingHintButton();
+    const controllerMode = !!state.board_present;
+    const host = controllerMode
+      ? document.getElementById("phone-training-slot")
+      : document.getElementById("seat-marker-" + state.your_seat);
+    if (host && btn.parentElement !== host) host.appendChild(btn);
+    const active = !!(state.your_turn && state.waiting_kind === "card");
+    const hint = state.training_hint || null;
+    const status = hint && hint.status;
+    const revealed = active && trainingHintRevealed;
+    btn.disabled = !active;
+    btn.classList.toggle("is-revealed", revealed);
+    btn.classList.toggle("is-pending", revealed && status === "pending");
+    btn.setAttribute("aria-pressed", String(revealed));
+    if (!active) {
+      btn.title = "Indice de meilleure carte — disponible à ton tour de jouer";
+      btn.setAttribute("aria-label", "Indice de meilleure carte, disponible à ton tour");
+    } else if (status === "unavailable") {
+      btn.title = "Indice indisponible pour cette position";
+      btn.setAttribute("aria-label", "Indice indisponible");
+    } else if (revealed && status === "pending") {
+      btn.title = "Calcul de la meilleure carte…";
+      btn.setAttribute("aria-label", "Calcul de la meilleure carte en cours");
+    } else if (revealed) {
+      btn.title = "Masquer la meilleure carte";
+      btn.setAttribute("aria-label", "Masquer la meilleure carte");
+    } else {
+      btn.title = "Afficher la meilleure carte (mode entraînement)";
+      btn.setAttribute("aria-label", "Afficher la meilleure carte à jouer");
+    }
+  }
+
   function renderHandPanel(state) {
     const phoneStatus = document.getElementById("phone-status");
     if (phoneStatus) {
@@ -1465,7 +1606,7 @@
       let turn = "";
       if (state.your_turn) turn = state.waiting_kind === "bid" ? "À toi d'enchérir !" : "À toi de jouer !";
       else if (state.waiting_seat !== null && state.waiting_seat !== undefined) turn = "Tour de " + nameOf(state, state.waiting_seat);
-      phoneStatus.replaceChildren(cTxt + " · Plis ",
+      phoneStatus.replaceChildren((state.training_mode ? "Entraînement · " : "") + cTxt + " · Plis ",
         teamText(0, "A " + state.tricks_won_this_donne["0"]), " · ",
         teamText(1, "B " + state.tricks_won_this_donne["1"]), (turn ? " · " + turn : ""));
     }
@@ -1485,6 +1626,7 @@
     const ids = new Set(state.your_hand.map(card => card.id));
     previous.forEach((old, id) => { if (!ids.has(id)) old.el.remove(); });
     const cardMode = state.your_turn && state.waiting_kind === "card";
+    const bestCards = trainingBestCardIds(state);
     const n = state.your_hand.length;
     const center = (n - 1) / 2;
     state.your_hand.forEach((card, i) => {
@@ -1493,7 +1635,8 @@
       const old = previous.get(card.id);
       const el = old ? old.el : cardEl(card, cls);
       el.dataset.cardId = card.id;
-      el.className = "playing-card " + card.color + (cls ? " " + cls : "");
+      el.className = "playing-card " + card.color + (cls ? " " + cls : "") +
+        (bestCards && bestCards.has(card.id) ? " best-hint" : "");
       const off = i - center;
       el.style.setProperty("--r", (off * 7).toFixed(1) + "deg");
       el.style.setProperty("--y", (Math.abs(off) * Math.abs(off) * 2.2).toFixed(1) + "px");

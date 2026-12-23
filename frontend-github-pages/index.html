@@ -168,6 +168,14 @@
             Temps total par joueur
             <select id="total-time" aria-label="Temps total accordé à chaque joueur"></select>
           </label>
+          <label class="row training-row">
+            Mode entraînement
+            <input id="training-mode" type="checkbox"
+                   aria-label="Mode entraînement : parties hors historique et indice de meilleure carte">
+          </label>
+          <p class="hint small training-hint">Parties d'entraînement : ni historique,
+            ni statistiques, ni BeloElo. Chaque joueur humain peut révéler la meilleure
+            carte à son tour.</p>
           <p class="hint small">Illimité par défaut. En cas de dépassement du temps
             par coup, le bot par défaut joue le coup ; si le temps total est épuisé,
             le siège est confié au bot.</p>
@@ -289,10 +297,12 @@
       </div>
       <div class="info-strip">
         <div id="tricks-info" class="tricks-info"></div>
+        <div id="training-badge" class="training-badge hidden" role="status">Entraînement</div>
         <div id="spectator-badge" class="spectator-badge hidden" role="status"></div>
       </div>
     </div>
     <div id="phone-panel" class="phone-panel hidden">
+      <span id="phone-training-slot" class="phone-training-slot"></span>
       <div id="phone-status" class="phone-status"></div>
       <div id="phone-bid-slot"></div>
       <div id="phone-hand-slot"></div>

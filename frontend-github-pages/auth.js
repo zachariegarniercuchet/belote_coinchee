@@ -2257,6 +2257,8 @@
     // ----------------------------------------------------------------
     api.recordGameEnd = async function recordGameEnd(state) {
       if (!state || !state.game_over) return;
+      // Partie d'entraînement : jamais d'historique, de statistiques ni de BeloElo.
+      if (state.training_mode) return;
       const gameId = state.game_id;
       if (!gameId || savedGames.has(gameId)) return;
       if (state.winner_team === null || state.winner_team === undefined) return;

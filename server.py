@@ -524,6 +524,17 @@ def on_set_target_score(data):
     _emit_lobby_update(room)
 
 
+@socketio.on("set_training_mode")
+def on_set_training_mode(data):
+    """Le lobby active ou désactive le mode entraînement (sans historique)."""
+    room = rooms.get((data or {}).get("code"))
+    if not room:
+        return
+    room.set_training_mode((data or {}).get("training_mode"))
+    room.touch()
+    _emit_lobby_update(room)
+
+
 @socketio.on("set_time_control")
 def on_set_time_control(data):
     """Le lobby choisit l'échiquier de temps : temps par coup et temps total."""

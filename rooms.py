@@ -82,6 +82,9 @@ class Room:
         self.seats: dict = {s: Seat() for s in SEATS}
         self.game_session = None  # web.game_session.GameSession, une fois la partie lancée
         self.target_score = 1000
+        # Mode entraînement : parties hors historique/classement, avec indice
+        # de meilleure carte pour chaque joueur humain à son tour de jouer.
+        self.training_mode = False
         # Échiquier de temps choisi dans le salon, en secondes (0 = illimité).
         # Décompté uniquement pendant la réflexion des joueurs humains.
         self.move_time_limit = 0
@@ -152,6 +155,20 @@ class Room:
             if self.game_session is not None and not self.game_session.finished:
                 return False  # partie en cours : réglages verrouillés
             self.target_score = score
+            return True
+
+    def set_training_mode(self, value) -> bool:
+        """Active ou désactive le mode entraînement avant le démarrage de la partie."""
+        if isinstance(value, bool):
+            enabled = value
+        elif value in (0, 1):
+            enabled = bool(value)
+        else:
+            return False
+        with self.lock:
+            if self.game_session is not None and not self.game_session.finished:
+                return False  # partie en cours : réglages verrouillés
+            self.training_mode = enabled
             return True
 
     def set_time_control(self, move_seconds, total_seconds) -> bool:
@@ -281,6 +298,7 @@ class Room:
                 },
                 "target_score": self.target_score,
                 "target_score_presets": list(TARGET_SCORE_PRESETS),
+                "training_mode": self.training_mode,
                 "move_time_limit": self.move_time_limit,
                 "total_time_limit": self.total_time_limit,
                 "move_time_presets": list(MOVE_TIME_PRESETS),
@@ -419,6 +437,7 @@ class RoomManager:
                     "phase": phase,
                     "created_by": room.created_by,
                     "target_score": room.target_score,
+                    "training_mode": room.training_mode,
                     "player_count": sum(1 for p in PLAYER_SEATS if room.seats[p].occupied),
                     "spectator_count": len(room.spectators),
                 })
