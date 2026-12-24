@@ -39,6 +39,26 @@ Les résultats sont exploratoires ; aucun nouveau bot n'est activé.
 Le capot TA certain avec huit cartes immédiatement maîtresses reste conservé.
 Voir les [résultats du 24 décembre](2026-12-24-ta-bidding.md).
 
+## Expérience de jeu SA/TA : retour au partenaire et couleur adverse
+
+`mode_cardplay.py` rejoue les références `experimental_j9` produites ci-dessus,
+avec les mêmes mains, enchères, contrat et entame. Quatre politiques de carte
+sont comparées : v5 courant, retour au partenaire, évitement adverse, les deux.
+Le retour vise la dernière couleur **entamée** par le partenaire, tant qu'il
+n'est pas publiquement sans carte dans cette couleur. Rejouer le maître
+détenu, sinon une petite carte pour poursuivre l'affranchissement.
+À TA, l'évitement préfère une autre couleur si l'adversaire l'a annoncée,
+que son valet reste possible chez un adversaire et que les quatre valets
+ne sont pas garantis dans notre équipe par la convention J/9.
+L'évitement prime sur le retour ; les coups forcés et l'encaissement SA du
+maître isolé à deux cartes restent conservés. Aucun bot du catalogue ne change.
+
+```powershell
+.\.venv\Scripts\python.exe -B benchmarks/mode_cardplay.py --input "$env:TEMP\belote-ta-82000-final.json" --input "$env:TEMP\belote-ta-83000-neuro-final.json" --output "$env:TEMP\belote-modes-leads-final.json"
+```
+
+Voir les [résultats du 24 décembre](2026-12-24-mode-cardplay.md).
+
 ## Complete games
 
 From the repository root, with the web dependencies installed:
