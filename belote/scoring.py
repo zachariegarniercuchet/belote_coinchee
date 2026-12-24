@@ -23,10 +23,10 @@ CHUTE_BASE = 160
 
 
 def find_belotes(initial_hands: dict[int, list[Card]], atout: Trump) -> dict[Suit, int]:
-    """Paires couleur -> détenteur : aucune en SA, jusqu'à quatre en TA (§11)."""
-    if atout is ContractMode.SANS_ATOUT:
+    """Paire d'atout -> détenteur ; le groupe joue sans belote en SA et TA."""
+    if isinstance(atout, ContractMode):
         return {}
-    suits = tuple(Suit) if atout is ContractMode.TOUT_ATOUT else (atout,)
+    suits = (atout,)
     return {suit: seat for suit in suits for seat, hand in initial_hands.items()
             if {Rank.ROI, Rank.DAME} <= {c.rank for c in hand if c.suit == suit}}
 
@@ -58,7 +58,7 @@ class DonneResult:
     score_before_rounding: dict[int, int]
     final_scores: dict[int, int]        # arrondis à la dizaine
     total_points: dict[int, int] | None = None  # plis + dix de der + belote (base de comparaison du contrat)
-    belote_points: dict[int, int] | None = None  # Plusieurs paires possibles en TA.
+    belote_points: dict[int, int] | None = None  # Bonus par équipe, nul en SA/TA.
 
     def __repr__(self) -> str:
         return (f"Résultat: preneurs(équipe {self.preneur_team})="
@@ -86,7 +86,7 @@ def compute_donne_score(
     defense_team = 1 - preneur_team
     bonuses = ({t: belote_points.get(t, 0) for t in (0, 1)} if belote_points is not None else
                {t: BELOTE_BONUS if belote_team == t else 0 for t in (0, 1)})
-    if contract.suit is ContractMode.SANS_ATOUT:
+    if isinstance(contract.suit, ContractMode):
         bonuses = {0: 0, 1: 0}
     bonus_teams = [t for t in (0, 1) if bonuses[t]]
     belote_team = bonus_teams[0] if len(bonus_teams) == 1 else None

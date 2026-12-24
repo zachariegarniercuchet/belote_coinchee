@@ -13,11 +13,7 @@ class BrooklynBotV5(BrooklynBotV4):
         if mode is not ContractMode.TOUT_ATOUT or not ceiling:
             return ceiling
         value, controls = mode_value(hand, mode, on_lead=on_lead)
-        belotes = sum({Rank.ROI, Rank.DAME} <= {c.rank for c in hand if c.suit == suit}
-                      for suit in Suit)
-        playing_value = round(value - 20 * belotes, 2)
-        # Belote scores points, but cannot replace the tricks needed to open.
-        if controls < 3 and playing_value < 30:
+        if controls < 3 and value < 30:
             return 0
         jacks = sum(c.rank == Rank.VALET for c in hand)
         if jacks < 3 and controls < 4:
@@ -157,15 +153,13 @@ class BrooklynBotV5(BrooklynBotV4):
         announced = self._prior_announcements()
         if announced and mode is ContractMode.TOUT_ATOUT:
             if mode in announced:
-                return 0  # All J/9/belotes were already described at TA.
+                return 0  # All J/9 were already described at TA.
             credit = 0
             for suit in Suit:
                 if suit in announced:
                     continue
                 ranks = {c.rank for c in hand if c.suit == suit}
                 credit += 10 if Rank.VALET in ranks else 0
-                if {Rank.ROI, Rank.DAME} <= ranks:
-                    credit += 20
             return credit
         if announced and mode is ContractMode.SANS_ATOUT:
             if mode in announced:
@@ -179,11 +173,14 @@ class BrooklynBotV5(BrooklynBotV4):
     def _partner_support(self, hand, suit):
         announced = self._prior_announcements()
         if announced:
-            if ContractMode.TOUT_ATOUT in announced or suit in announced:
+            if suit in announced:
                 return 0
+            ranks = {c.rank for c in hand if c.suit == suit}
+            if ContractMode.TOUT_ATOUT in announced:
+                # TA described J/9, but cannot describe a belote bonus.
+                return 20 if {Rank.ROI, Rank.DAME} <= ranks else 0
             # Earlier SA/suited bids describe the aces, not the new trump's
             # J/9/belote. No exception depends on the auction amounts.
-            ranks = {c.rank for c in hand if c.suit == suit}
             credit = 10 * len(ranks & {Rank.VALET, Rank.NEUF})
             if {Rank.ROI, Rank.DAME} <= ranks:
                 credit += 20

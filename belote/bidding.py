@@ -16,8 +16,8 @@ CAPOT_VALUE_FOR_COMPARISON = 10_000  # le capot est plus fort que toute enchère
 
 
 def bid_points(suit: Trump) -> range:
-    # 162 points de jeu, et au plus 0 / 1 / 4 belotes (§11).
-    maximum = 240 if suit is ContractMode.TOUT_ATOUT else 160 if suit is ContractMode.SANS_ATOUT else 180
+    # 162 points de jeu ; belote uniquement à une couleur.
+    maximum = 160 if isinstance(suit, ContractMode) else 180
     return range(MIN_BID, maximum + 1, 10)
 
 

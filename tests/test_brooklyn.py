@@ -58,15 +58,17 @@ class BrooklynTests(unittest.TestCase):
     def test_v5_switch_credits_only_new_contributions(self):
         # A suit switch must neither repeat described honours nor erase
         # genuinely new support. Later raises cannot spend that credit again.
-        for hand, target, credit in (
+        for hand, opening, target, credit in (
             (cards("10_COEUR", "R_CARREAU", "10_CARREAU", "V_COEUR",
-                   "8_CARREAU", "8_COEUR", "V_TREFLE", "A_TREFLE"), Suit.TREFLE, 10),
+                   "8_CARREAU", "8_COEUR", "V_TREFLE", "A_TREFLE"), Suit.COEUR, Suit.TREFLE, 10),
             (cards("V_COEUR", "9_COEUR", "R_COEUR", "D_COEUR",
-                   "V_PIQUE", "R_PIQUE", "D_PIQUE", "7_TREFLE"), ContractMode.TOUT_ATOUT, 30),
+                   "V_PIQUE", "R_PIQUE", "D_PIQUE", "7_TREFLE"), Suit.COEUR, ContractMode.TOUT_ATOUT, 10),
+            (cards("V_COEUR", "9_COEUR", "R_COEUR", "D_COEUR",
+                   "V_PIQUE", "R_PIQUE", "D_PIQUE", "7_TREFLE"), ContractMode.TOUT_ATOUT, Suit.PIQUE, 20),
         ):
             bot = create_bot("brooklyn_v5", 0)
             state = BiddingState(dealer=3)
-            for action in (BidAction.enchere(80, Suit.COEUR), BidAction.enchere(90, Suit.CARREAU),
+            for action in (BidAction.enchere(80, opening), BidAction.enchere(90, Suit.CARREAU),
                            BidAction.enchere(100, target), BidAction.passe()):
                 state.apply(action)
             support = BidAction.enchere(100 + credit, target)

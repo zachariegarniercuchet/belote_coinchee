@@ -18,7 +18,7 @@ def _sa_stopped(held):
 
 def mode_value(hand, mode, *, on_lead=False):
     order = ATOUT_ORDER if mode is ContractMode.TOUT_ATOUT else NONATOUT_ORDER
-    value, controls, pairs = 0.0, 0, 0
+    value, controls = 0.0, 0
     exposed, longest_run = 0, 0
     for suit in Suit:
         held = {c.rank: c for c in hand if c.suit == suit}
@@ -47,8 +47,6 @@ def mode_value(hand, mode, *, on_lead=False):
                               or (card.rank is Rank.ROI and len(held) >= 3)))
             weight = .85 if card.rank in prefix else .65 if protected else .55
             value += card.points(mode) * weight
-        if mode is ContractMode.TOUT_ATOUT and {Rank.ROI, Rank.DAME} <= held.keys():
-            pairs += 1
     if mode is ContractMode.SANS_ATOUT:
         # Exceptional hands can compensate for shape. A long master sequence
         # is immediately runnable only when this seat has the opening lead.
@@ -59,18 +57,17 @@ def mode_value(hand, mode, *, on_lead=False):
         elif controls >= 5:
             exposed *= .5
         value = max(0, value - exposed)
-    return round(value + pairs * 20, 2), controls
+    return round(value, 2), controls
 
 
 def mode_opening(hand, mode, *, on_lead=False):
     value, controls = mode_value(hand, mode, on_lead=on_lead)
     protected_suits = sum(_sa_stopped({c.rank for c in hand if c.suit == suit})
                           for suit in Suit) if mode is ContractMode.SANS_ATOUT else 0
-    # Belotes alone must not finance a bid without plausible tricks.
+    # Require plausible tricks before opening.
     if (controls < 2 and protected_suits < 3) or value < 30:
         return 0
-    return min(160 if mode is ContractMode.SANS_ATOUT else 240,
-               80 + 10 * int((value - 30) // 10))
+    return min(160, 80 + 10 * int((value - 30) // 10))
 
 
 def mode_support(hand, mode):
@@ -91,8 +88,6 @@ def mode_support(hand, mode):
                 credits += 10
             if Rank.ROI in held and len(held) >= 3 and Rank.ROI not in prefix:
                 protected_kings += 1
-        if mode is ContractMode.TOUT_ATOUT and {Rank.ROI, Rank.DAME} <= held:
-            credits += 20
     # A king needs two honours established: two protected kings fund one
     # increment. Prefix winners and protected honours are never counted twice.
     return credits + 10 * (protected_kings // 2)
@@ -120,7 +115,7 @@ def choose_mode_bid(bot, hand, state, legal, suited_action):
     if certain_capots:
         if suited_action.type is ActionType.ENCHERE and suited_action.is_capot:
             return suited_action
-        # A guaranteed TA capot can additionally retain its belotes.
+        # Preserve the existing tie preference between certain capots.
         return max(certain_capots, key=lambda a: a.suit is ContractMode.TOUT_ATOUT)
     for mode in ContractMode:
         ceiling = bot._mode_opening(hand, mode,

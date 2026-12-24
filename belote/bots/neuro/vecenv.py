@@ -1,15 +1,15 @@
 # COPIE de `formalisme_coinche/src/coinche/vecenv.py` (2026-12-21, v5 SA/TA), utilis?e par NeuroBot.
-# Ne pas modifier ici : r?g?n?rer depuis le d?p?t de recherche si le mod?le change.
+# Conserver le format du modèle ; adaptation locale des règles : TA sans belote.
 """Environnement coinche vectorisé (NumPy) : N parties en parallèle, enchères puis jeu de la carte.
 
 Règles = moteur du groupe (`belote_coinchee`). Contrats à la couleur ; Sans-Atout (SA) et Tout-Atout
 (TA) si `sata=True` (v5, sinon ces actions sont illégales et tout est identique à v1–v4) :
-- enchères 80..180 à la couleur, 80..160 à SA, 80..240 à TA, par pas de 10, puis capot ; toute
+- enchères 80..180 à la couleur, 80..160 à SA/TA, par pas de 10, puis capot ; toute
   enchère doit dépasser le niveau courant en points (mode libre) ; un camp peut surenchérir sur lui-même ;
 - SA : A 19, 10 10, R 4, D 3, V 2 ; fournir, pas d'obligation de monter ; pas de belote ;
 - TA : V 13, 9 9, A 6, 10 5, R 3, D 2 (ordre d'atout dans chaque couleur) ; fournir ET monter si
-  possible (même sur le partenaire) ; sans la couleur : défausse libre ; une belote possible par couleur
-  (+20 chacune) ; dans les deux modes, 152 points de cartes + dix de der = 162 ;
+  possible (même sur le partenaire) ; sans la couleur : défausse libre ; pas de belote ;
+  dans les deux modes, 152 points de cartes + dix de der = 162 ;
 - coinche par le camp adverse du contrat ; surcoinche par le camp du contrat (termine l'enchère) ;
 - fin : 4 passes sans contrat (donne annulée, 0-0) ou 3 passes après la dernière enchère/coinche ;
 - le joueur à droite du donneur (donneur + 1) parle et entame en premier ;
@@ -43,7 +43,7 @@ TRUMP_STRENGTH = [0, 1, 6, 4, 7, 2, 3, 5]
 SA, TA = 4, 5                       # modes sans couleur d'atout (c_suit)
 N_MODES = 6
 N_LEVELS = 11                       # niveaux à la couleur (80..180)
-MAX_LEVEL = np.array([10, 10, 10, 10, 8, 16])   # niveau max par mode : 180, 160 (SA), 240 (TA)
+MAX_LEVEL = np.array([10, 10, 10, 10, 8, 8])    # 180 couleur, 160 SA/TA ; indices appris inchangés
 LEVEL_POINTS = np.arange(80, 250, 10)           # indice 0..16 -> 80..240
 CAPOT_LEVEL = 17                    # niveau « capot » dans c_level (> tout niveau chiffré)
 A_PASS, A_BID0, A_CAPOT0, A_COINCHE, A_SURCOINCHE, A_CARD0 = 0, 1, 45, 49, 50, 51
@@ -63,7 +63,8 @@ ACT_MODE[A_SA0:A_SA0 + 9], ACT_LEVEL[A_SA0:A_SA0 + 9] = SA, np.arange(9)
 ACT_MODE[A_TA0:A_TA0 + 17], ACT_LEVEL[A_TA0:A_TA0 + 17] = TA, np.arange(17)
 ACT_MODE[A_CAPOT_SA], ACT_LEVEL[A_CAPOT_SA] = SA, CAPOT_LEVEL
 ACT_MODE[A_CAPOT_TA], ACT_LEVEL[A_CAPOT_TA] = TA, CAPOT_LEVEL
-IS_BID_ACTION = ACT_MODE >= 0
+IS_BID_ACTION = ((ACT_MODE >= 0) & ((ACT_LEVEL == CAPOT_LEVEL)
+                 | (ACT_LEVEL <= MAX_LEVEL[np.maximum(ACT_MODE, 0)])))
 IS_SATA_ACTION = np.zeros(N_ACTIONS, bool)
 IS_SATA_ACTION[A_SA0:] = True
 
@@ -166,7 +167,7 @@ class VecCoinche:
         self.belote_team = np.full(n, -1, np.int64)  # camp du détenteur R+D d'atout (couleur ; -1 en SA/TA)
         self.belote_public = np.full(n, -1, np.int64)  # révélée quand le détenteur joue R ou D d'atout
         self.bel_holder = np.full((n, 4), -1, np.int64)  # siège détenant R+D de chaque couleur comptée
-        self.bel_pts = np.zeros((n, 2), np.int64)        # bonus de belote par camp (TA : jusqu'à 4 x 20)
+        self.bel_pts = np.zeros((n, 2), np.int64)        # bonus de belote par camp (couleur uniquement)
         self.bel_revealed = np.zeros((n, 4), bool)       # belote annoncée (publique), par couleur
         self.bel_pub_n = np.zeros((n, 2), np.int64)      # nombre de belotes annoncées par camp
         self.void = np.zeros((n, 4, 4), bool)          # public : void[i, siège, couleur] (n'a pas fourni)
@@ -342,7 +343,7 @@ class VecCoinche:
         for s in range(4):
             kq = (np.int64(1) << (s * 8 + 6)) | (np.int64(1) << (s * 8 + 5))
             has = (h & kq) == kq                                   # (k,4 sièges)
-            counted = (t == s) | (t == TA)                         # couleur d'atout, ou toutes en TA
+            counted = (t == s)                                    # couleur d'atout uniquement
             holder[:, s] = np.where(counted & has.any(1), has.argmax(1), -1)
         self.bel_holder[idx] = holder
         self.bel_revealed[idx] = False
@@ -411,7 +412,7 @@ class VecCoinche:
         capot_team = np.where(self.tricks_won[idx, 0] == 8, 0, np.where(self.tricks_won[idx, 1] == 8, 1, -1))
         dix_team = np.where(capot_team >= 0, capot_team, self.last_winner[idx] & 1)
         dix_val = np.where(capot_team >= 0, 100, 10)
-        bonus = self.bel_pts[idx].copy()   # SA : 0 ; couleur : 20 au camp de la belote ; TA : 20 par paire
+        bonus = self.bel_pts[idx].copy()   # SA/TA : 0 ; couleur : 20 au camp de la belote
         raw = self.trick_pts[idx].copy() + bonus
         raw[ar, dix_team] += dix_val
         is_capot = self.c_level[idx] == CAPOT_LEVEL

@@ -182,19 +182,21 @@ la session précédente est alors supprimée. Le fichier peut être lu hors de
 l'application ; l'import d'une partie n'est pas proposé à ce stade.
 
 Les enchères proposent aussi **SA (Sans Atout)** et **TA (Tout Atout)**,
-selon la section 11 de `REGLES-DE-LA-BELOTE-COINCHEE.pdf` :
+avec les valeurs et obligations de la section 11 de `REGLES-DE-LA-BELOTE-COINCHEE.pdf` :
 aucune coupe dans les deux modes ; en TA, monter dans la couleur demandée
 est obligatoire, même sur le partenaire. En SA : ordre A–10–R–D–V–9–8–7,
 as à 19 points, aucune belote. En TA : ordre V–9–A–10–R–D–8–7,
-valeurs 13–9–6–5–3–2–0–0, jusqu'à quatre belotes (20 points par paire).
+valeurs 13–9–6–5–3–2–0–0, aucune belote. Le groupe joue cette variante
+sans belote TA ; le PDF, lui, autorise jusqu'à quatre paires (§11.3, page 7).
+Le miroir de Neuro suit cette règle ; ses poids restent ceux appris avec
+belotes TA, sans réentraînement.
 Les deux modes totalisent 152 points de cartes, puis le dix de der habituel.
 Le calcul existant des primes de contrat, coinche et surcoinche est conservé.
-Les montants proposés vont jusqu'à 160 en SA, 180 à une couleur et 240 en
-TA (belotes comprises), puis Capot ; coinche et surcoinche restent possibles.
-Chaque belote TA est révélée séparément à sa première carte annoncée.
+Les montants proposés vont jusqu'à 160 en SA/TA et 180 à une couleur,
+puis Capot ; coinche et surcoinche restent possibles.
 Les autres annonces (tierce, cinquante, cent, carré) restent hors périmètre.
 Brooklyn v1 à v4 savent ouvrir et soutenir SA/TA : contrôles et cartes
-récupérables, belotes TA, crédits du partenaire dépensés une seule fois.
+récupérables, crédits du partenaire dépensés une seule fois.
 Ces nouvelles heuristiques restent à calibrer ; les anciens résultats de
 benchmark concernent uniquement le jeu antérieur à quatre contrats.
 

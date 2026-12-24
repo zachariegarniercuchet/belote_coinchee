@@ -1,4 +1,4 @@
-"""Representative SA/TA journeys, from the repository PDF (§11)."""
+"""SA/TA journeys : PDF §11, avec la variante du groupe sans belote TA."""
 
 import unittest
 import copy
@@ -31,6 +31,8 @@ class ContractModeTests(unittest.TestCase):
                                      (TA, (13, 9, 6, 5, 3, 2, 0, 0), 1)):
             with self.subTest(mode=mode):
                 state = BiddingState(dealer=3)
+                self.assertEqual(max(a.points for a in state.legal_actions()
+                                     if a.suit is mode and not a.is_capot), 160)
                 state.apply(BidAction.enchere(80, mode))
                 for _ in range(3):
                     state.apply(BidAction.passe())
@@ -106,7 +108,7 @@ class ContractModeTests(unittest.TestCase):
                         self.assertEqual([(p, card_id(c)) for p, c in bot.belote_events], public_events)
                     self.assertEqual(len(web.tricks), 8)
                     self.assertEqual(sum(web.result.raw_points.values()), 152)
-                    expected = {0: 40, 1: 40} if mode is TA else {0: 0, 1: 0}
+                    expected = {0: 0, 1: 0}
                     self.assertEqual(web.result.belote_points, expected)
                     self.assertEqual(belote_points_by_team(find_belotes(hands, mode)), expected)
                     for t in (0, 1):
@@ -118,10 +120,7 @@ class ContractModeTests(unittest.TestCase):
                         by_suit.setdefault(entry['suit'], []).append(entry['label'])
                     self.assertTrue(all(labels in (['Belote !'], ['Belote !', 'Rebelote !'])
                                         for labels in by_suit.values()))
-                    if mode is SA:
-                        self.assertEqual(by_suit, {})
-                    else:
-                        self.assertTrue(by_suit)
+                    self.assertEqual(by_suit, {})
                     for state in states:
                         if state['last_donne_result'] is None:
                             # Only the pairs actually announced may become public.
@@ -153,26 +152,26 @@ class ContractModeTests(unittest.TestCase):
                         if i:
                             self.assertTrue(all(trick['team_points'][str(t)] >=
                                                 review['tricks'][i-1]['team_points'][str(t)] for t in (0, 1)))
-        # Four belotes may all belong to one camp and finance a TA contract.
+        # K/Q pairs never finance TA, including stale bonus input from a caller.
         all_pairs = {0: [c for c in full_deck() if c.rank in (Rank.ROI, Rank.DAME)]}
-        self.assertEqual(belote_points_by_team(find_belotes(all_pairs, TA)), {0:80, 1:0})
-        contract = Contract(0, 0, 240, TA, False)
+        self.assertEqual(belote_points_by_team(find_belotes(all_pairs, TA)), {0:0, 1:0})
+        contract = Contract(0, 0, 160, TA, False)
         result = compute_donne_score(contract, {0:152, 1:0}, 0, None, None, {0:80, 1:0})
         self.assertTrue(result.contract_reached)
-        self.assertEqual(result.total_points, {0:242, 1:0})
-        # Supplied 80-TA recap: 91 >= 80 is insufficient against 111.
-        # The same majority condition applies to a suited contract.
+        self.assertEqual(result.total_points, {0:162, 1:0})
+        self.assertEqual(result.belote_points, {0:0, 1:0})
+        # The strict majority condition applies with or without a belote bonus.
         for suit in (TA, Suit.COEUR):
             example = compute_donne_score(Contract(1, 1, 80, suit, False),
-                                          {0:81, 1:71}, 0, None, None, {0:20, 1:20})
-            self.assertEqual(example.total_points, {0:111, 1:91})
+                                          {0:71, 1:81}, 0, None, None, {0:20, 1:20})
+            self.assertEqual(example.total_points, {0:81, 1:81} if suit is TA else {0:101, 1:101})
             self.assertFalse(example.contract_reached)
-            self.assertEqual(example.final_scores, {0:260, 1:20})
-        # All belotes remain imprenables, also when a coinched contract falls.
+            self.assertEqual(example.final_scores, {0:240, 1:0} if suit is TA else {0:260, 1:20})
+        # A coinched TA contract cannot retain any belote bonus on falling.
         contract.coinche_state = CoincheState.COINCHE
         result = compute_donne_score(contract, {0:50, 1:102}, 1, None, None, {0:40, 1:40})
         self.assertFalse(result.contract_reached)
-        self.assertEqual(result.score_before_rounding[0], 40)
+        self.assertEqual(result.score_before_rounding[0], 0)
 
 
 if __name__ == '__main__':
