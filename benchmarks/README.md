@@ -1,5 +1,46 @@
 # Bot simulation benchmark
 
+## Expérience d'enchères TA : valets puis neuf
+
+`ta_bidding.py` contient un adaptateur local de Brooklyn v5, absent du
+catalogue. Il compare le v5 courant au barème expérimental suivant :
+80 TA avec exactement deux valets et le filtre d'ouverture v5 existant ;
+90 avec trois valets ; 100 avec quatre. Le répondant compte +10 par valet
+encore non décrit. Les neuf comptent +10 seulement lorsque la main propre
+et les annonces publiques imposent les quatre valets dans l'équipe ; cela
+peut être établi dès la réponse, sans attendre un tour supplémentaire.
+Aucun crédit d'enchère n'est attribué aux belotes.
+
+```powershell
+.\.venv\Scripts\python.exe -B benchmarks/ta_bidding.py --seeds 1000 --seed 82000 --output "$env:TEMP\belote-ta-j9.json"
+```
+
+Chaque distribution est jouée deux fois par politique, avec échange des
+équipes. Les quatre joueurs gardent le même jeu de carte dans les deux
+exécutions ; seuls les enchérisseurs de l'équipe observée changent.
+`--opponent` permet de remplacer Brooklyn v5 par un autre bot existant.
+Le moteur console termine chaque donne, avec les scores réellement appliqués
+par la révision mesurée. Les mains sont identiques entre politiques, tandis
+que les contrats, les enchères et les plis peuvent changer. Le JSON conserve
+les traces complètes, les paramètres, la révision et les empreintes des
+sources ; l'incertitude du différentiel est regroupée par distribution.
+Ce n'est pas une comparaison du seul jeu de carte à contrat fixé.
+
+Le protocole conserve les ouvertures exactes 80/90/100. Une entrée forcée
+au-dessus du budget passe, sans convertir une surenchère adverse en crédit.
+Les crédits de soutien sont dépensés une seule fois, y compris après un
+changement de couleur. Une ancienne ouverture humaine 110 TA reste opaque :
+elle ne prouve pas quatre valets. Le diagnostic fourni rejoue plutôt 100 TA
+par Sud puis la main Nord signalée, qui soutient à 110 grâce à son 9 de cœur.
+Avec les quatre valets chez l'ouvreur, ses propres neuf ne sont ajoutés que
+s'il peut reparler : trois passes après l'ouverture terminent normalement
+les enchères. Ce choix conserve la signification stricte de l'ouverture 100.
+Les résultats sont exploratoires ; aucun nouveau bot n'est activé.
+Le capot TA certain avec huit cartes immédiatement maîtresses reste conservé.
+Voir les [résultats du 24 décembre](2026-12-24-ta-bidding.md).
+
+## Complete games
+
 From the repository root, with the web dependencies installed:
 
 ```powershell
