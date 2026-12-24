@@ -11,7 +11,8 @@
 | `brooklyn_v2.py` | `BrooklynBotV2` — enchères de partenariat 80/90, crédits et mémoire des soutiens |
 | `brooklyn_v3.py` | `BrooklynBotV3` — estimation des cartes récupérables et retour d'atout au partenaire |
 | `brooklyn_v4.py` | `BrooklynBotV4` — enchères v3, gros gagnant à l'atout, petite coupe en attaque, dernier atout gardé après la chasse |
-| `brooklyn_v5.py` | `BrooklynBotV5` — priorités de partenaire, dix protégé en défense et dernier atout gardé après la chasse |
+| `brooklyn_v5.py` | `BrooklynBotV5` — priorités de partenaire, dix protégés et appels indirects |
+| `brooklyn_calls.py` | Défausses de v5 et lecture des appels indirects ; préférences de relance, sans localisation certaine des cartes |
 | `registry.py`  | `BOT_REGISTRY` : le catalogue officiel + fabriques                   |
 | `contract_modes.py` | Jeu SA/TA sur informations publiques, distinct des anciennes politiques à une couleur |
 | `brooklyn_modes.py` | Ouvertures et soutien SA/TA communs aux quatre Brooklyn ; crédits publics non réutilisables |
@@ -22,6 +23,17 @@ Pour la stratégie Brooklyn, les premiers benchmarks et la correction des
 notifications du moteur web identifiée pendant ces comparaisons, voir
 [`BROOKLYN.md`](BROOKLYN.md). Les replays console/web vérifient les mêmes
 décisions pour des distributions et graines identiques.
+
+Brooklyn v5 utilise les appels indirects à une couleur, SA et TA. Sans
+fourniture possible, il défausse peu de points si le pli du partenaire est
+incertain ; sur un partenaire jugé sûr, il charge d'abord les points exposés,
+dont la couleur décourage une relance. À défaut, l'As avec As–10 peut signaler
+le dix conservé, sauf sur capot annoncé. Le partenaire mémorise ces indices
+jusqu'à la sortie du dix ou une nouvelle indication, avec remise à zéro à
+chaque donne/contrat. Ils orientent les entames sans remplacer la chasse ni
+l'encaissement des maîtres. Les cartes résolues après tablage ne produisent
+pas d'appels. Une inférence de dix reste une préférence et n'entre jamais
+dans `known_cards`, réservé aux faits publics certains.
 
 Règle d'or : le moteur (`belote/cards.py`, `game.py`, …) ne sait rien des
 bots. Tout accès aux bots (serveur web, CLI, futurs tournois) passe par le

@@ -4,10 +4,29 @@ from ..bidding import ActionType, CoincheState
 from ..cards import Card, ContractMode, Rank, Suit
 from ..trick import partner_of, team_of, trick_winner
 from .brooklyn_modes import mode_value
+from .brooklyn_calls import IndirectCalls, choose_discard, master
 from .brooklyn_v4 import BrooklynBotV4
 
 
 class BrooklynBotV5(BrooklynBotV4):
+    def _reset_donne_state(self):
+        super()._reset_donne_state()
+        self.calls = IndirectCalls()
+        self._call_trick_seen = False
+
+    def notify_donne_start(self):
+        super().notify_donne_start()
+        self.calls = IndirectCalls()
+        self._call_trick_seen = False
+
+    def notify_trick_result(self, plays, winner):
+        if self._call_trick_seen:
+            self.calls.observe(self, plays, winner)
+        # Automatic claims never invoke choose_card: they carry no discard intent.
+        super().notify_trick_result(plays, winner)
+        self.calls.ten_calls.difference_update(c.suit for _, c in plays if c.rank is Rank.DIX)
+        self._call_trick_seen = False
+
     def _mode_opening(self, hand, mode, *, on_lead=False):
         ceiling = super()._mode_opening(hand, mode, on_lead=on_lead)
         if mode is not ContractMode.TOUT_ATOUT or not ceiling:
@@ -99,6 +118,10 @@ class BrooklynBotV5(BrooklynBotV4):
 
     def choose_card(self, hand, trick_state, legal_cards):
         trick = trick_state
+        self._call_trick_seen = True
+        discard = choose_discard(self, hand, trick, legal_cards)
+        if discard is not None:
+            return discard
         if (trick.plays and (trick.atout is ContractMode.TOUT_ATOUT
                             or trick.plays[0][1].suit == trick.atout)):
             charge = self._bank_short_trumps(hand, trick, legal_cards)
@@ -122,6 +145,15 @@ class BrooklynBotV5(BrooklynBotV4):
                     # Cash the master: the only outside card must follow,
                     # establishing every remaining card in our suit.
                     self.mode_purge_suits.add(suit)
+        if not trick.plays and isinstance(trick.atout, ContractMode):
+            base = super().choose_card(hand, trick, legal_cards)
+            if master(self, base, hand, trick):
+                return base
+            response = self.calls.choose_lead(self, hand, trick, legal_cards)
+            if response is not None:
+                return response
+            pool = self.calls.lead_pool(self, hand, trick, legal_cards)
+            return base if len(pool) == len(legal_cards) else super().choose_card(hand, trick, pool)
         if (len(legal_cards) <= 1 or not trick.plays
                 or trick.atout is ContractMode.TOUT_ATOUT):
             return super().choose_card(hand, trick, legal_cards)
@@ -165,6 +197,16 @@ class BrooklynBotV5(BrooklynBotV4):
             # Do not put 10 on partner's K with A still missing behind us.
             return super().choose_card(hand, trick, staying)
         return super().choose_card(hand, trick, legal_cards)
+
+    def _lead(self, hand, trick, legal):
+        base = super()._lead(hand, trick, legal)
+        if base.suit == trick.atout or master(self, base, hand, trick):
+            return base
+        response = self.calls.choose_lead(self, hand, trick, legal)
+        if response is not None:
+            return response
+        pool = self.calls.lead_pool(self, hand, trick, legal)
+        return base if len(pool) == len(legal) else super()._lead(hand, trick, pool)
 
     def _prior_announcements(self):
         """Our descriptions before the current team episode, from public bids."""
