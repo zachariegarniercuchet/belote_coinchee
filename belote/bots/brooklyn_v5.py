@@ -75,6 +75,14 @@ class BrooklynBotV5(BrooklynBotV4):
     def choose_card(self, hand, trick_state, legal_cards):
         trick = trick_state
         if not trick.plays and trick.atout is ContractMode.SANS_ATOUT:
+            if len(hand) == 2:
+                isolated_masters = [c for c in legal_cards
+                                    if self._is_master(c, trick.atout, trick)
+                                    and not self._unknown_ranks(c.suit, hand, trick)]
+                if isolated_masters:
+                    # Nobody can return this suit after we surrender the lead.
+                    # Cash the stranded master before the final trick.
+                    return max(isolated_masters, key=lambda c: c.points(trick.atout))
             for suit in Suit:
                 held = [c for c in hand if c.suit == suit]
                 if len(held) < 2 or len(self._unknown_ranks(suit, hand, trick)) != 1:
