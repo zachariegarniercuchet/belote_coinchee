@@ -145,6 +145,16 @@ class BrooklynBotV5(BrooklynBotV4):
                     # Cash the master: the only outside card must follow,
                     # establishing every remaining card in our suit.
                     self.mode_purge_suits.add(suit)
+        if (not trick.plays and trick.atout is ContractMode.TOUT_ATOUT
+                and self.is_defending and self._auction is not None):
+            partner = partner_of(self.player_id)
+            for seat, action in reversed(self._auction.history):
+                if seat == partner and action.type is ActionType.ENCHERE and isinstance(action.suit, Suit):
+                    cards = [c for c in legal_cards if c.suit == action.suit]
+                    if cards:
+                        top = min(cards, key=lambda c: c.strength_index(trick.atout))
+                        return top if master(self, top, hand, trick) else max(
+                            cards, key=lambda c: c.strength_index(trick.atout))
         if not trick.plays and isinstance(trick.atout, ContractMode):
             base = super().choose_card(hand, trick, legal_cards)
             if master(self, base, hand, trick):

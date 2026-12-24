@@ -24,7 +24,7 @@ notifications du moteur web identifiée pendant ces comparaisons, voir
 [`BROOKLYN.md`](BROOKLYN.md). Les replays console/web vérifient les mêmes
 décisions pour des distributions et graines identiques.
 
-Brooklyn v5 utilise les appels indirects à une couleur, SA et TA. Sans
+Brooklyn v5 utilise les appels indirects **en attaque**, à une couleur, SA et TA. Sans
 fourniture possible, il défausse peu de points si le pli du partenaire est
 incertain ; sur un partenaire jugé sûr, il charge d'abord les points exposés,
 dont la couleur décourage une relance. À défaut, l'As avec As–10 peut signaler
@@ -34,6 +34,10 @@ chaque donne/contrat. Ils orientent les entames sans remplacer la chasse ni
 l'encaissement des maîtres. Les cartes résolues après tablage ne produisent
 pas d'appels. Une inférence de dix reste une préférence et n'entre jamais
 dans `known_cards`, réservé aux faits publics certains.
+En défense, les défausses servent à charger les points sans message d'appel.
+À TA en défense, une entame revient en priorité dans la dernière couleur
+annoncée par le partenaire et encore jouable : maître détenu, sinon petite
+carte pour lui donner la main.
 
 Règle d'or : le moteur (`belote/cards.py`, `game.py`, …) ne sait rien des
 bots. Tout accès aux bots (serveur web, CLI, futurs tournois) passe par le

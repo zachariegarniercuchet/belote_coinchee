@@ -34,7 +34,7 @@ def partner_safe(bot, hand, trick):
 
 def choose_discard(bot, hand, trick, legal):
     """Spend vulnerable points only on a safe partner; an A/10 may advertise 10."""
-    if not trick.plays or any(c.suit == trick.plays[0][1].suit for c in hand):
+    if not bot.is_attacking or not trick.plays or any(c.suit == trick.plays[0][1].suit for c in hand):
         return None
     pool = [c for c in legal if c.suit != trick.atout]
     if not pool:
@@ -42,10 +42,6 @@ def choose_discard(bot, hand, trick, legal):
     winner = trick_winner(trick.plays, trick.atout)
     if winner != partner_of(bot.player_id) and any(bot._hypo_winner(trick, c) == bot.player_id for c in legal):
         return None
-    if (isinstance(trick.atout, Suit) and len(trick.plays) == 3 and bot.is_defending
-            and winner == partner_of(bot.player_id)
-            and bot._bank_partner_points(hand, trick, legal).suit == trick.atout):
-        return None  # Preserve an existing last-seat defensive bank by cutting.
     capot = bot.contract is not None and bot.contract.is_capot
     aces = {c.suit for c in hand if c.rank is Rank.AS}
     tens = {c.suit for c in hand if c.rank is Rank.DIX}
@@ -76,7 +72,7 @@ class IndirectCalls:
 
     def observe(self, bot, plays, winner):
         """Read an actual voluntary discard on our winning trick, after resolution."""
-        if len(plays) != 4:
+        if not bot.is_attacking or len(plays) != 4:
             return
         self.ten_calls.difference_update(c.suit for _, c in plays if c.rank is Rank.DIX)
         partner = partner_of(bot.player_id)
@@ -98,7 +94,10 @@ class IndirectCalls:
                 self.discouraged.discard(card.suit)
             elif card.rank is not Rank.AS and card.points(bot.atout) > 0 and card.suit not in self.ten_calls:
                 self.discouraged.add(card.suit)
+
     def lead_pool(self, bot, hand, trick, legal):
+        if not bot.is_attacking:
+            return legal
         partner = partner_of(bot.player_id)
         calls = {s for s in self.ten_calls if s not in bot.void_suits[partner]
                  and Rank.DIX not in bot.played_by_suit[s]
