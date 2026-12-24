@@ -39,6 +39,35 @@ class BrooklynBotV5(BrooklynBotV4):
                 return None
         return super()._draw_trump(hand, trick, legal)
 
+    def _bank_short_trumps(self, hand, trick, legal):
+        """Feed the stronger of two trumps before an enemy nine can take it."""
+        suit = trick.plays[0][1].suit
+        partner = partner_of(self.player_id)
+        pair = [c for c in hand if c.suit == suit]
+        if (len(pair) != 2 or any(c.rank is Rank.NEUF for c in pair)
+                or trick.plays[0][0] != partner or trick_winner(trick.plays, trick.atout) != partner):
+            return None
+        top = min(pair, key=lambda c: c.strength_index(trick.atout))
+        if top not in legal or self._hypo_winner(trick, top) != partner:
+            return None
+        unknown = self._unknown_ranks(suit, hand, trick)
+        voids = self._known_voids(trick)
+        enemies = [p for p in range(4) if team_of(p) != team_of(self.player_id)]
+
+        def possible(rank, seats):
+            return any(suit not in voids[p] and self.known_card_owner(Card(rank, suit)) in (None, p)
+                       for p in seats)
+
+        if Rank.NEUF not in unknown or not possible(Rank.NEUF, enemies):
+            return None
+        later = [(self.player_id + n) % 4 for n in range(1, 4 - len(trick.plays))
+                 if team_of((self.player_id + n) % 4) != team_of(self.player_id)]
+        lead = trick.plays[0][1]
+        if any(Card(rank, suit).strength_index(trick.atout) < lead.strength_index(trick.atout)
+               and possible(rank, later) for rank in unknown):
+            return None
+        return top
+
     def _bank_partner_points(self, hand, trick, legal):
         """Last defender: bank vulnerable points, including by overtaking."""
         atout = trick.atout
@@ -70,6 +99,11 @@ class BrooklynBotV5(BrooklynBotV4):
 
     def choose_card(self, hand, trick_state, legal_cards):
         trick = trick_state
+        if (trick.plays and (trick.atout is ContractMode.TOUT_ATOUT
+                            or trick.plays[0][1].suit == trick.atout)):
+            charge = self._bank_short_trumps(hand, trick, legal_cards)
+            if charge is not None:
+                return charge
         if not trick.plays and trick.atout is ContractMode.SANS_ATOUT:
             if len(hand) == 2:
                 isolated_masters = [c for c in legal_cards
