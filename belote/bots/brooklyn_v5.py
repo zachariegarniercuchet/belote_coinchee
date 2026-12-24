@@ -98,11 +98,10 @@ class BrooklynBotV5(BrooklynBotV4):
                 # Climbing is mandatory, but spending extra points under a
                 # possible higher enemy trump is not (9/8 on 7 with J unseen).
                 return max(winning, key=lambda c: c.atout_strength_index())
-        if (self.is_defending and isinstance(trick.atout, Suit)
-                and len(trick.plays) < 3 and trick.plays[0][1].suit != trick.atout):
-            # Following a side suit: an exposed 10 is only a current winner.
+        if len(trick.plays) < 3 and trick.plays[0][1].suit != trick.atout:
+            # At a suit contract or SA, an exposed 10 is only a current winner.
             # Keep it guarded when an opponent behind can still take it and
-            # a cheaper card lets us duck. Do not change trump or SA/TA play.
+            # a cheaper card lets us duck, whether attacking or defending.
             winning = [c for c in legal_cards if self._hypo_winner(trick, c) == self.player_id]
             if (winning and all(c.rank == Rank.DIX and c.suit == trick.plays[0][1].suit
                                 for c in winning)

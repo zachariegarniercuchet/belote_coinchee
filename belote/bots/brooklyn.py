@@ -98,7 +98,8 @@ class BrooklynBot(SparkBot):
         higher = {rank for rank in self._unknown_ranks(best.suit, hand, trick)
                   if self._strength(Card(rank, best.suit), trick.atout)
                   < self._strength(best, trick.atout)}
-        unknown_trumps = self._unknown_ranks(trick.atout, hand, trick)
+        unknown_trumps = (self._unknown_ranks(trick.atout, hand, trick)
+                          if not isinstance(trick.atout, ContractMode) else set())
         for offset in range(1, 4 - len(trick.plays)):
             seat = (self.player_id + offset) % 4
             if team_of(seat) == team_of(self.player_id):
@@ -106,7 +107,7 @@ class BrooklynBot(SparkBot):
             if best.suit not in voids[seat] and any(
                     self.known_card_owner(Card(rank, best.suit)) in (None, seat) for rank in higher):
                 return False
-            if (best.suit != trick.atout and best.suit in voids[seat]
+            if (unknown_trumps and best.suit != trick.atout and best.suit in voids[seat]
                     and trick.atout not in voids[seat] and any(
                         self.known_card_owner(Card(rank, trick.atout)) in (None, seat)
                         for rank in unknown_trumps)):
