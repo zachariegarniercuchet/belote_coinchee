@@ -11,7 +11,7 @@
   de validation. Préserver les changements locaux et éviter les refontes sans
   rapport avec la demande.
 - Maintenir ce guide lorsque l'architecture, les commandes ou les conventions
-  changent. Les observations datées ci-dessous sont un état initial, à revérifier.
+  changent.
 - Make frequent, small commits after each completed and verified logical step.
   Keep each commit focused on one change, include its relevant tests and docs,
   use a clear commit message, and never include unrelated local changes.
@@ -118,12 +118,12 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `serialize.py` | Conversion cartes/enchères en données JSON et identifiants de cartes. |
 | `game_export.py` | Format JSON d'analyse des donnes terminées, enchères complètes et plis résolus après tablage distingués. |
 | `index.html`, `app.js`, `style.css` | Interface principale, servie par Flask ; `index.html` utilise Jinja. |
-| `auth.js` | Comptes optionnels Supabase : connexion/inscription email, mode invité, historique, fiche de profil, statistiques et page Amis avec BeloElo personnel/commun — connectés uniquement. Fichier identique dans les deux frontends, chargé après `app.js`. |
+| `auth.js` | Comptes optionnels Supabase : connexion/inscription email, mode invité, historique, fiche de profil, statistiques et page Amis avec BeloElo personnel/commun — connectés uniquement. Chargé après `app.js` dans les deux frontends. |
 | `supabase/migrations/20261221140000_friendships.sql` | Amis : table `friendships` et RPC `friends_search`, `friends_list`, `friends_request`, `friends_respond`, `friends_remove`, `friends_stats` (recrée aussi `public.players` si absente). |
 | `supabase/migrations/20261221223000_beloelo_history_and_friend_stats.sql` | Historique des notes/synergies BeloElo et RPC de courbes personnelles et de statistiques communes filtrables. |
 | `logo/` | Emblème source du 10 de trèfle (originaux) et icônes dérivées : favicons 16/32 px et icône Apple 180 px, recolorées aux couleurs du site. |
 | `frontend-github-pages/` | Copie statique de l'interface pour un backend distant. |
-| `supabase/setup.sql`, `SUPABASE.md` | Table `game_history` avec RLS et guide de mise en route des comptes (Render, GitHub Pages, Google plus tard). |
+| `supabase/setup.sql`, `SUPABASE.md` | Table `game_history` avec RLS et guide de mise en route des comptes (Render, GitHub Pages, email et Google). |
 | `tests/test_rules.py` | Script autonome : belote, arrondis et scores. |
 | `tests/test_card_play_rules.py` | Script autonome : fourniture, coupe, montée et gagnant d'un pli. |
 | `tests/test_autoplay.py` | Dernière carte automatique, singletons manuels et redistribution après quatre passes sur le web. |
@@ -270,17 +270,15 @@ Tests de l'automatisme web (avec les dépendances de `requirements.txt`) :
   d'export. Le JSON versionné conserve les joueurs au début de chaque donne
   et distingue les plis résolus après tablage des choix effectivement joués.
   Le format est documenté dans README.md ; aucun jeton/sid ne doit y figurer.
-  Le bouton « Exporter la partie (JSON) » télécharge le fichier via cet événement
-  depuis les récapitulatifs des deux frontends, sans dépendre de Supabase.
 - Pour ajouter un bot, suivre `belote/bots/README.md`, implémenter `Player` et
   passer par `belote.bots.create_bot` / `list_bots`. Conserver les imports
   paresseux des fabriques. Le bot par défaut est actuellement `spark_v3`.
 - Pour une modification d'interface, examiner les deux versions du frontend
   et appliquer les changements partagés aux deux. Préserver les différences
   nécessaires entre Jinja et hébergement statique ; ne pas écraser une copie
-  par l'autre sans examiner le diff. `auth.js` et `style.css` sont tenus
-  identiques entre la racine et `frontend-github-pages/` ; `app.js` ne l'est
-  pas (voir « État initial » plus bas).
+  par l'autre sans examiner le diff. `style.css` est identique entre la racine
+  et `frontend-github-pages/` ; examiner les différences entre les copies de
+  `app.js` et `auth.js` avant de les modifier.
 - Le lien de partage et le QR code du salon viennent de `get_base_url()` dans
   `server.py` : `PUBLIC_BASE_URL` si défini, sinon l'hôte de la requête
   (schéma pris à `X-Forwarded-Proto`), et IP Wi-Fi seulement pour `localhost`,
@@ -293,9 +291,9 @@ Tests de l'automatisme web (avec les dépendances de `requirements.txt`) :
   bibliothèque. Ne jamais rendre une connexion obligatoire pour jouer, ne
   jamais placer de clé `service_role` dans le navigateur ou dans le dépôt : la
   clé anon est publique et la protection vient des politiques RLS de
-  `supabase/setup.sql`. `app.js` ne touche à l'authentification que par
-  `window.BeloteAuth?.recordGameEnd(state)` en fin de partie — un no-op en
-  mode invité.
+  `supabase/setup.sql`. Les échanges de `app.js` avec les comptes passent par
+  `window.BeloteAuth` (historique, identité et notes BeloElo).
+  `recordGameEnd(state)` est sans effet si Supabase n'est pas configuré.
 - Fiche de profil (**Profil**, comptes connectés uniquement) : le résultat de
   chaque donne est résumé côté serveur par `_deal_result_summary`
   (`game_session.py`) à partir de `DonneResult`/`Contract` — ne jamais
@@ -306,6 +304,9 @@ Tests de l'automatisme web (avec les dépendances de `requirements.txt`) :
   sans télécharger `deals`, `hands` ni `tricks`. Les anciennes parties sans ce
   résumé ne comptent que pour les parties, victoires et points. Voir
   `SUPABASE.md`.
+- Les statistiques d'un ami passent par les RPC qui vérifient l'amitié
+  acceptée ; elles restent agrégées et n'exposent jamais ses parties, mains
+  ou plis. Voir `SUPABASE.md` pour les migrations et droits d'accès.
 - Préserver les textes français et leurs accents en UTF-8, ainsi que
   l'utilisation sur téléphone et le mode plateau partagé.
 - Ajouter ou adapter des vérifications ciblées pour les changements de règles.
@@ -539,7 +540,6 @@ portraits des bots dans le salon, à table et dans la fiche ⓘ, sans galerie de
 sélection.
 Portraits au-dessus du nom : 48 px dans le salon, 22–30 px à table, 18 px en
 paysage compact ; coins très légèrement arrondis (4 px), jamais en cercle.
-Pas de photos de profil pour les joueurs humains à ce stade.
 À table, les encadrés nom/portrait gardent la couleur de leur équipe réelle
 (A verte, B bleue), indépendamment de la rotation. Les mêmes variables CSS
 colorent les compteurs de plis, le bandeau et le statut du mode manette.
@@ -587,9 +587,8 @@ jamais spectateur volontairement : il reste joueur jusqu'à la fin de la partie.
 
 L'annuaire vit dans un rectangle séparé `#public-card` sous le panneau
 principal de l'accueil (l'onglet « Salons publics » a été supprimé). Il est
-toujours visible, affiche « Aucun salon » quand la liste est vide, propose un
-bouton **Actualiser** et un champ prénom, et montre le créateur de chaque
-salon (`created_by`, transmis par `Room` → `public_rooms`).
+toujours visible, affiche un message quand la liste est vide et montre le
+créateur de chaque salon (`created_by`, transmis par `Room` → `public_rooms`).
 
 Les salons abandonnés sont fermés automatiquement, sans jamais interrompre une
 partie ni déconnecter un joueur : `purge_expired_rooms()` dans `server.py`
@@ -689,12 +688,14 @@ et les états web portent les montants par équipe. Les anciens champs
 Ne révéler que chaque paire déjà annoncée (ou toutes au bilan), jamais
 les autres paires parce que l'une vient de l'être. Les bulles TA précisent
 la couleur et leur compteur Belote/Rebelote est propre à chaque paire.
-Les bots utilisent un jeu SA/TA commun dans `belote/bots/contract_modes.py`
+De Belote et Brooklyn jouent SA/TA via `belote/bots/contract_modes.py`,
 sans passer dans leur ancienne chasse ni dans les simulations Spark prévues
 pour une couleur d'atout unique. Les règles des contrats à une couleur
 restent inchangées. `tests/test_contract_modes.py` couvre deux parcours :
 règles/enchères et donnes complètes console/web avec tous les bots,
 confidentialité des belotes et historique consultable.
+Neuro v1/v2 délèguent SA/TA au bot par défaut ; Neuro v3 joue aussi ces
+contrats avec son propre réseau.
 Brooklyn v1/v2/v3/v4 peuvent aussi ouvrir et soutenir SA/TA via
 `brooklyn_modes.py`. Ce module ne remplace pas leurs évaluations à une
 couleur. Il exige deux cartes immédiatement maîtresses (séquences depuis
@@ -796,10 +797,10 @@ Il reste ouvert sur les clics ordinaires, y compris sur les téléphones en mode
 manette ; le tablage reste consultable avant les scores sur le plateau.
 Le bouton de retour est activé une fois `game_over` reçu, lorsque la session
 est effectivement terminée et peut être libérée par `new_game`.
-Pendant `donne_end`, `recap_pending` expose les sièges humains qui n'ont pas
-encore validé le récapitulatif ; la session le rediffuse à chaque
-`dismiss_recap`. Le récapitulatif affiche « En attente de : … » avec les
-autres joueurs, et le plateau garde ce statut après la validation locale.
+Pendant `donne_end`, le bouton de disponibilité bascule l'état prêt du siège.
+`recap_pending` indique ceux qui attendent encore (le plateau seul s'il est
+présent). Une fois tous prêts, `dismiss_recap` réveille le fil de jeu sans
+rediffuser l'ancien état de fin de donne ; `state_seq` ordonne les diffusions.
 
 Le bouton « Voir les mains et les plis » du récapitulatif ouvre une vue de
 consultation : quatre mains initiales autour d'un carré, regroupées par
@@ -812,8 +813,9 @@ inachevée. Fermer la consultation ne valide pas le récapitulatif ; conserver
 les contrôles clavier, les couleurs d'équipe et les deux frontends.
 Le récapitulatif capture ses interactions et son défilement vertical
 (souris/tactile), même entre deux donnes. Un clic dans son contenu ou sa
-barre de défilement ne valide jamais la donne ; utiliser « Donne suivante »
-ou le fond extérieur. La fin de partie garde uniquement le retour au salon.
+barre de défilement ne valide jamais la donne. Seul le bouton de disponibilité
+valide le siège ; le fond extérieur ne ferme pas le récapitulatif.
+La fin de partie garde uniquement le retour au salon.
 Le bilan explique une chute (montant insuffisant, majorité non atteinte,
 capot non réalisé) sans annoncer un zéro fictif quand la belote est conservée.
 La consultation parcourt directement les plis : deux flèches ← / → de 0 à 8,
@@ -869,10 +871,10 @@ statistiques principales sur l'accueil, les 5 dernières parties cliquables et
 un bouton vers l'écran **Historique** dédié (toutes les parties, détail des
 enchères et rejeu des 8 plis par donne) ainsi que **Profil** et
 **Déconnexion**. Le profil n'affiche plus que les statistiques détaillées.
-Chaque partie terminée insère une ligne dans
-`game_history` (clé anti-doublon `game_id` diffusée par `GameSession`) :
-aucune écriture n'a lieu en mode invité. L'inscription est ouverte ; la
-connexion Google n'est pas encore câblée, la procédure est dans `SUPABASE.md`.
+Hors mode entraînement, les parties terminées sont enregistrées dans
+`game_history`, sous le compte connecté ou sous un identifiant invité local.
+Les parties invitées peuvent être rattachées au compte après connexion.
+Email et Google sont pris en charge ; configuration dans `SUPABASE.md`.
 
 Après quatre passes, `donne_annulee` dure 1,4 s pour ramasser les cartes au
 centre ; la donne suivante commence en phase `dealing` pendant 1,4 s avant
@@ -883,326 +885,3 @@ pendant la transition et ne révèle aucune main adverse. Dédupliquer par numé
 de donne/phase et nettoyer à la navigation ; en mouvement réduit, afficher
 seulement le message sans déplacement de cartes. Un parcours représentatif
 vérifie deux donnes passées, le donneur suivant, les phases, scores et états publics.
-
-## État initial constaté le 17 octobre 2026
-
-- Environnement inspecté : Python 3.12.10 et Node 24.15.0 ; `render.yaml`
-  déclare Python 3.11.9. Flask, Flask-SocketIO et qrcode ne sont pas installés
-  dans le Python inspecté ; le serveur web n'a pas été lancé.
-- `python -B tests/test_rules.py` : **16 réussites, 2 échecs**, sur
-  `coinche reussi - preneurs` et `coinche reussi - defense (rien sauf belote)`.
-  Les attentes du script et la formule actuelle de coinche réussie divergent.
-  Clarifier la règle attendue avant de changer calcul ou attentes ; ne pas
-  supprimer ces vérifications pour masquer l'écart.
-- Les deux fichiers `app.js` passent `node --check`.
-- Les copies `app.js` divergent sur l'affichage et la fermeture du
-  récapitulatif : la version principale tient compte de `board_present` et
-  écoute le clic sur le document ; la copie statique écoute `board-panel`.
-- La copie statique contient encore l'URL d'exemple
-  `https://VOTRE-SERVICE.onrender.com`. Ses chemins HTTP de QR code et
-  d'informations de salon restent relatifs à l'origine du frontend, même si
-  Socket.IO utilise `BELOTE_BACKEND_URL` : vérifier ce point avant un usage
-  avec frontend et backend sur des origines différentes.
-- Certaines sections du README décrivent encore comme futures des fonctions
-  web déjà présentes. Ce guide décrit le code observé, sans certifier la
-  conformité à un règlement externe.
-
-## Mise à jour du 19 octobre 2026 — comptes optionnels
-
-- Environnement : Python 3.12.10 du `.venv` (Flask 3.1.3, Flask-SocketIO
-  5.6.1, qrcode, Playwright 1.64 avec Chromium) et Node 24.15.0.
-- `python -B tests/test_rules.py` : **16 réussites, 2 échecs** — les mêmes
-  deux échecs connus que le 17 octobre, inchangés par cette livraison.
-- Tous les `unittest` passent, `test_supabase_config.py` en tête (3 tests) ;
-  `node --check` passe sur les quatre fichiers JS (`app.js`, `auth.js`, et
-  leurs copies statiques).
-- Vérification navigateur **faite** avec Playwright/Chromium sur
-  `http://localhost:5000` (clés Supabase factices) et sur la copie statique
-  servie sans configuration : bandeau invité, ouverture de la modale, onglet
-  inscription, message d'erreur propre sur un appel réseau échoué, fermeture,
-  création de salon invité inchangée, aucune exception JS, et aucune trace de
-  compte visible sans configuration (18 vérifications, 0 échec).
-- Vérification navigateur **faite** avec les vraies clés du projet
-  (`https://rluiqgmrchewlyipioze.supabase.co`) : bandeau invité, échec de
-  connexion réel traduit (« Email ou mot de passe incorrect. »), inscription
-  traitée (le SMTP intégré a répondu « email rate limit exceeded », message
-  traduit), demande de mot de passe oublié, création de salon invité, aucune
-  exception JS (10 vérifications, 0 échec).
-- Vérification navigateur **faite en bout à bout** le 19 octobre, après
-  exécution de `supabase/setup.sql` et désactivation temporaire de
-  « Confirm email » : inscription → session connectée (bandeau
-  « Zozo / Mes parties / Déconnexion »), prénom du compte pré-rempli dans les
-  champs de jeu, historique vide, `recordGameEnd` qui insère une ligne
-  réellement lue ensuite (1 victoire sur 1, 1000 – 745, salon E2E0), puis
-  déconnexion, reconnexion avec retrouvaille de l'historique, création de
-  salon, aucune exception JS (**16 vérifications, 0 échec**). « Confirm email »
-  est resté désactivé par choix produit (voir `SUPABASE.md`, étape 1).
-- Vérification navigateur **faite sur la production** après push et
-  redéploiement Render : `auth.js` servi, `window.BELOTE_SUPABASE` renseigné
-  depuis les variables du service, bandeau invité, modale et onglets, échec de
-  connexion réel traduit depuis l'origine de production (CORS OK), création de
-  salon, aucune exception JS (**9 vérifications, 0 échec**).
-- Reste à vérifier : un lien de confirmation réel si « Confirm email » est
-  rallumé, le déploiement de la copie GitHub Pages (ses clés sont renseignées
-  mais son hébergement n'a pas été testé ici), et un SMTP externe avant
-  d'ouvrir les inscriptions à plusieurs (limite horaire du SMTP intégré).
-  Un compte de test `e2e.1792447462@gmail.com` existe et peut être supprimé
-  dans Authentication → Users ; les inscriptions précédentes avaient été
-  bloquées (adresse invalide puis limite d'emails) et n'avaient rien créé.
-
-## Mise à jour du 31 octobre 2026 — annuaire sous le panneau et fermeture des salons
-
-- Annuaire déplacé : l'onglet « Salons publics » a disparu, la liste vit
-  dans `#public-card` sous `.home-card`, toujours visible, avec « Aucun
-  salon », **Actualiser**, champ prénom et créateur (`created_by`).
-  `style.css` resynchronisé entre les deux frontends.
-- Fermeture automatique des salons abandonnés : `purge_expired_rooms()` et
-  `_purge_loop()` dans `server.py`, seuils `EMPTY_ROOM_IDLE` (30 min) /
-  `NO_HUMAN_IDLE` (2 h) dans `rooms.py`, jamais pendant une partie ni avec
-  un humain connecté.
-- Tests : `test_spectators.py` (2), `test_lobby.py`, `test_time_control.py`,
-  `test_autoplay.py`, `test_claim.py`, `test_hand_order.py`,
-  `test_supabase_config.py` — tous OK.
-- **Échec préexistant** : `tests/test_contract_modes.py` échoue (10
-  échecs, RNG/moteur) **avec et sans** les changements de cette livraison
-  (vérifié via `git stash`). Distinct des 2 échecs connus de `test_rules.py`.
-  Ne pas le faire passer en touchant au moteur sans demande explicite.
-- Vérification navigateur **faite** : accueil (12/12) — onglet absent,
-  carte sous le panneau, message vide, création de salon Zoé présente avec
-  « par Zoé », aucune erreur JS ; purge (3/3) — serveur démarrant avec la
-  purge câblée, annuaire et salon créé fonctionnels. Les seuils 30 min / 2 h
-  sont couverts par l'unitaire (horloge manipulée), pas par le navigateur.
-
-## Mise à jour du 31 octobre 2026 — QR code et lien de partage
-
-- Bug constaté : le QR code du salon encodait une URL locale.
-  `get_base_url()` retombait sur `LAN_IP`, c'est-à-dire l'adresse interne du
-  conteneur Render, `PUBLIC_BASE_URL` étant vide dans `render.yaml` : le scan
-  ouvrait un serveur injoignable au lieu de
-  `https://belote-coinchee-g77g.onrender.com`.
-- Correctif serveur : `get_base_url()` déduit l'URL de l'hôte de la requête.
-  Un hôte public est repris tel quel avec le schéma de `X-Forwarded-Proto`
-  (Render) ; `LAN_IP` reste réservée à `localhost`, à une IP privée, à un nom
-  de poste et à un nom `.local`, comme avant. `PUBLIC_BASE_URL` garde son rôle
-  de surcharge (laisser vide sur Render, renseigner seulement pour viser une
-  autre adresse, par exemple GitHub Pages).
-- `app.js` (racine et `frontend-github-pages/`) : nouvelle fonction
-  `backendUrl()` qui préfixe `/room/<code>/info` et `/room/<code>/qr.png`
-  (comme elle le faisait déjà pour les portraits de bots). Sans elle, la copie
-  statique demandait ces URLs à GitHub Pages, qui renvoie 404.
-- `frontend-github-pages/index.html` : `window.BELOTE_BACKEND_URL` passe de
-  l'exemple `https://VOTRE-SERVICE.onrender.com` à
-  `https://belote-coinchee-g77g.onrender.com`.
-- Tests : nouveau `tests/test_room_links.py` (2 tests : lien public derrière
-  le proxy Render et PNG du QR comparé octet à octet, puis IP Wi-Fi en local
-  et surcharge `PUBLIC_BASE_URL`). Suites relues : `test_autoplay.py`,
-  `test_claim.py`, `test_hand_order.py`, `test_lobby.py`,
-  `test_spectators.py`, `test_time_control.py`, `test_supabase_config.py`,
-  `test_room_links.py` — tous OK ; `test_card_play_rules.py` 17/0 ;
-  `test_rules.py` toujours 16 réussites / 2 échecs connus ;
-  `test_contract_modes.py` toujours ses 10 échecs préexistants ;
-  `node --check` OK sur les quatre fichiers JS.
-- Vérification navigateur **non faite** pour ce changement : le QR n'a pas été
-  scanné depuis un téléphone. L'URL encodée est couverte par
-  `test_room_links.py` (PNG comparé) et par l'inspection de la page servie
-  par Render ; un redéploiement est nécessaire pour confirmer en conditions
-  réelles.
-
-## Mise à jour du 1er novembre 2026 — reprise du siège après suspension
-
-- Bug constaté sur iPhone : parti de la partie dans WhatsApp puis revenu dans
-  Safari, le joueur était repassé spectateur (« choisis un siège ») et la
-  table restait bloquée sur son siège.
-- Cause : iOS met Safari en veille sans fermer la WebSocket. Le serveur
-  détecte la déconnexion avec retard, donc `join_lobby` retrouvait le siège
-  encore tenu par l'ancien sid, ne reprenait rien (`seat.sid is None`
-  requis) et le joueur devenait spectateur ; `take_seat` refusait aussi, et
-  rien ne réessayait ensuite. `Room.rebind_sid` existait déjà mais n'était
-  jamais appelée.
-- Correctif : jeton d'onglet en `sessionStorage`, joint à `join_lobby` et
-  `take_seat`, conservé dans `Seat.token` ; `Room.reclaim_seat` reprend le
-  siège même avec un ancien sid vivant. Effacé quand le siège est libéré.
-  Code + prénom mémorisés pour reprendre après un rechargement ; « Quitter
-  le salon » les efface.
-- Le bot de secours ne joue toujours qu'à l'expiration du temps réglé :
-  aucun délai de grâce n'a été ajouté, `_wait_for_choice` et
-  `_wait_for_recap` restent sans timeout et une partie sans échiquier de
-  temps attend toujours indéfiniment un joueur parti. Choix explicite de
-  l'utilisateur ; à revoir s'il faut un relais.
-- Tests : `test_lobby.py` (2, dont le nouveau
-  `test_stale_seat_is_reclaimed_by_session_token`), `test_spectators.py`,
-  `test_time_control.py`, `test_autoplay.py`, `test_claim.py`,
-  `test_hand_order.py`, `test_supabase_config.py`, `test_room_links.py` —
-  tous OK ; `node --check` OK sur les deux `app.js`, qui ne divergent que
-  sur les trois écarts documentés du récapitulatif.
-- Vérification navigateur **faite** (10/10, Chromium, port 5075) : siège
-  pris, jeton et salon mémorisés, rechargement qui revient au même siège,
-  second onglet portant le même jeton qui reprend le siège alors que la
-  première connexion est encore vivante, « Quitter le salon » qui retourne
-  à l'accueil en effaçant le salon mais pas le jeton, aucune erreur JS.
-
-## Mise à jour du 19 décembre 2026 — sièges vides, catalogue de bots et portraits
-
-- La case « Compléter les sièges vides avec les bots sélectionnés » a disparu
-  des deux frontends. `start_game` ne lit plus de drapeau `fill_bots` et
-  `GameSession` complète toujours les sièges vides avec les bots choisis dans
-  le salon ; `Room.players_ready()` et le message d'erreur associé ont été
-  retirés.
-- West (`random`) et Bohème (`heuristic`) sont archivés dans `ARCHIVED_BOTS` :
-  ils restent dans `classic.py` et leurs portraits restent sur disque, mais ne
-  figurent plus dans `/api/bots`, le sélecteur ou la CLI. Le catalogue actif se
-  limite à de Belote, Brooklyn et Neuro.
-- Portraits ajoutés pour Brooklyn (`brooklyn-miles/nora/eli/maya.png`, style
-  DiceBear Adventurer, CC BY 4.0 Lisa Wischofsky) et Neuro
-  (`neuro-ada/alan/grace/kurt.png`, style DiceBear Bottts, Pablo Stanley),
-  documentés dans `frontend-github-pages/assets/bots/README.md` et
-  `prompts.json`.
-- Tests : `test_lobby.py` (3, dont le démarrage sans case et la présence des
-  portraits), `test_game_export.py`, `test_declaration.py`,
-  `test_time_control.py`, `test_autoplay.py`, `test_claim.py`,
-  `test_hand_order.py`, `test_spectators.py`, `test_neuro_bot.py`,
-  `test_supabase_config.py`, `test_room_links.py` — OK ; `test_rules.py`
-  18/0 ; `test_card_play_rules.py` 17/0 ; `node --check` OK sur les quatre
-  fichiers JS. Vérification navigateur non faite ; la page servie et les routes
-  d'images ont été contrôlées avec le client de test Flask.
-
-## Mise à jour du 19 décembre 2026 — début de donne après récapitulatif
-
-- Bug intermittent signalé : après le récapitulatif de fin de donne, la donne
-  suivante démarre parfois sans afficher la main. Cause identifiée : le dernier
-  `dismiss_recap` diffusait encore l'état `donne_end` (main vide) depuis le
-  thread Socket.IO pendant que le thread de jeu diffusait déjà la nouvelle
-  donne ; l'ancien état pouvait arriver en dernier et effacer les cartes.
-- Correctif serveur : `GameSession.dismiss_recap` ne diffuse plus quand tous
-  les sièges sont prêts (le thread de jeu diffuse seul la donne suivante), gèle
-  les validations une fois prêt pour ignorer un clic tardif, et `broadcast()`
-  est sérialisé par `_broadcast_lock` avec un `state_seq` croissant dans chaque
-  état.
-- Correctif client (les deux `app.js`) : `state_update` ignore un état plus
-  ancien que le dernier appliqué pour la même partie (`game_id`), ce qui empêche
-  toute diffusion concurrente de retirer la main affichée.
-- Tests : `test_claim.py` (le dernier « Prêt » ne rediffuse plus l'ancien
-  récapitulatif et un clic tardif est ignoré), `test_spectators.py`
-  (`state_seq` croissant), `test_autoplay.py`, `test_game_export.py`,
-  `test_lobby.py`, `test_time_control.py`, `test_hand_order.py`,
-  `test_room_links.py` — OK ; `node --check` OK sur les quatre fichiers JS.
-  Vérification navigateur non faite pour ce correctif.
-
-## Mise à jour du 19 décembre 2026 — Neuro v2 (agent v4)
-
-- Ajout du meilleur agent v4 du dépôt de recherche `formalisme_coinche`
-  (`v4_teach_scratch`, 7432 itérations, enseignant double-dummy pour le jeu de
-  la carte) comme **nouveau** bot `neuro_v2` (« Neuro v2 »), sans modifier
-  `neuro_v1`. Poids NumPy exportés dans `belote/bots/weights/neuro_v2.npz`
-  (3,8 Mo, sans torch) et versionnés pour Render ; `NeuroBot` accepte
-  désormais un paramètre `weights` (`WEIGHTS_V2`). Les donnes Sans Atout /
-  Tout Atout restent confiées à de Belote v3.
-- Choix du modèle : `v4_teach_scratch` est n°1 du grand benchmark duplicate
-  (`experiments/results/bench/REPORT.md`, +72,7 contre +70,6 pour
-  `v4_teach_w3`) et nettement devant contre les bots du groupe (+96,6 contre
-  +85,0 face à `spark_v3` ; +104,7 contre +90,9 face à `brooklyn_v4`) ;
-  `v4_teach_w3` n'est que +1,38 devant en face-à-face et coinche, alors que
-  `v4_teach_scratch` ne coinche jamais.
-- Parité vérifiée entre l'inférence NumPy `neuro_v2` et le checkpoint PyTorch
-  v4 sur 60 donnes (120 tables, contre Spark v3) : 60/60 identiques,
-  0 repli.
-- Tests : `test_neuro_bot.py` (les deux versions `neuro_v1`/`neuro_v2`,
-  SA/TA et replis), `test_lobby.py`, `test_rules.py` 18/0,
-  `test_card_play_rules.py` 17/0 — OK. `/api/bots` contrôlé avec le client
-  de test Flask : 11 bots dont `neuro_v1` et `neuro_v2`. Vérification
-  navigateur non faite.
-
-## Mise à jour du 19 décembre 2026 — rejoindre un salon public depuis l'annuaire
-
-- Chaque ligne de `public_rooms` affiche désormais un bouton visible
-  « Rejoindre » (`joinPublicRoom`) au lieu de rendre toute la ligne cliquable.
-  Il rejoint sans saisir de code, en utilisant le prénom du champ
-  `join-name` de l'onglet « Rejoindre ».
-- Le bouton est désactivé tant que ce prénom est vide ; la saisie le réactive
-  (`input`/`change`), y compris après le préremplissage du compte par
-  `auth.js` (qui émet un événement `input`). Les deux frontends portent le
-  même comportement et le même style clair/sombre.
-- Vérification navigateur **faite** (Chromium local) : bouton présent,
-  désactivé sans prénom, activé après saisie, clic menant au bon salon sans
-  renseigner le code ; `node --check` OK sur les quatre fichiers JS.
-
-## Mise à jour du 21 décembre 2026 — Neuro v3 (agent v5, SA/TA)
-
-- Ajout du meilleur agent v5 du dépôt de recherche `formalisme_coinche`
-  (`v5n_scr_a`, 6844 itérations, round 2 « naturel », n°1 de l'arène v5)
-  comme **nouveau** bot `neuro_v3` (« Neuro v3 »), sans modifier `neuro_v1`
-  ni `neuro_v2`. Poids NumPy exportés dans `belote/bots/weights/neuro_v3.npz`
-  (4,0 Mo, sans torch) et versionnés pour Render ; `NeuroBot` accepte
-  désormais `WEIGHTS_V3`. Contrairement à v1/v2, v3 gère lui-même les
-  contrats à la couleur, Sans Atout et Tout Atout.
-- `NeuroBot` lit dans `meta` les options `extra_feats`, `sata` et `n_actions`
-  (83 pour v1/v2, 111 pour v3) ; les blocs d'observation correspondants ne
-  sont ajoutés que si le réseau les attend. Les copies `vecenv.py` et
-  `features.py` sont régénérées depuis le dépôt de recherche (v5 SA/TA).
-  Les annonces de belote sont suivies dans `bel_pub_n`, y compris en TA ;
-  v1/v2 continuent de confier les donnes SA/TA à de Belote v3.
-- Descriptions des trois Neuro réécrites courtes et centrées sur le style de
-  jeu : v1 coinche souvent avec des contrats modestes, v2 monte les contrats
-  sans presque jamais coincher, v3 joue souvent Tout Atout et coinche
-  beaucoup (couleur, SA et TA).
-- Parité vérifiée : logits NumPy vs checkpoint PyTorch sur 2442 états
-  (écart max 2,3e-5) ; copies `vecenv`/`features` identiques au dépôt de
-  recherche sur 256 donnes aléatoires (avec et sans `sata`) ; rejeu décision
-  par décision de `neuro_v3` contre le miroir direct sur 25 donnes sans
-  réclamation (1035 décisions identiques, 0 repli) ; 120 donnes contre
-  `brooklyn_v4` avec 37 contrats SA/TA et 0 repli.
-- Tests : `test_neuro_bot.py` (v1/v2/v3, SA/TA et replis), `test_lobby.py`,
-  `test_rules.py` 18/0, `test_card_play_rules.py` 17/0 — OK. `/api/bots`
-  contrôlé avec le client de test Flask : 12 bots dont `neuro_v3`.
-  Vérification navigateur non faite.
-
-## Mise à jour du 21 décembre 2026 — amis (recherche, demandes, fiche agrégée)
-
-- Ajout d'un bouton **Amis** dans la zone de compte connecté (absent en
-  invité). Modale `#friends-overlay` : recherche par nom d'utilisateur exact
-  (insensible à la casse, sans annuaire ni recherche partielle), demande à
-  accepter/refuser (demandes réciproques acceptées automatiquement), annulation
-  d'une demande, retrait d'un ami. Un clic sur un ami ouvre
-  `#friend-profile-overlay` : BeloElo et statistiques agrégées uniquement
-  (mêmes rubriques que `computeStats`), jamais les parties, mains ou plis.
-- Les deux `app.js` ne changent pas : toute l'interface amis est créée
-  dynamiquement par `auth.js` (identique dans les deux frontends) et stylée
-  dans `style.css` (identique dans les deux frontends).
-- Supabase : migration `20261221140000_friendships.sql` appliquée au projet
-  le 21 décembre 2026 (même SQL ajouté à `supabase/setup.sql`). Elle recrée
-  aussi `public.players` si elle manque (absente de la base courante, où seuls
-  deux comptes Google sans pseudo existaient) et ajoute `friendships` (RLS
-  lecture seule pour les deux comptes, écritures révoquées) et les RPC
-  `security definer` `friends_search`, `friends_list`, `friends_request`,
-  `friends_respond`, `friends_remove`, `friends_stats`, réservées à
-  `authenticated`. `friends_stats` renvoie `{"error":"forbidden"}` sans amitié
-  acceptée. Aucun appel direct aux tables depuis le navigateur.
-- Vérifications : `node --check` OK sur `auth.js` et les copies ;
-  `node --check` OK sur les `app.js` ; cycle complet testé en transaction SQL
-  annulée sur le projet (recherche, demande, refus des stats avant
-  acceptation, acceptation, stats, retrait). Vérification navigateur non
-  faite (aucun compte avec pseudo sur la base distante : deux comptes Google
-  sans pseudo seulement). Suites `unittest` toutes vertes pour cette
-  livraison : `test_supabase_config.py` (3), `test_beloelo.py` (9),
-  `test_lobby.py` (3), `test_game_export.py` (1), `test_autoplay.py` (3),
-  `test_claim.py` (16), `test_spectators.py` (2), `test_time_control.py` (3),
-  `test_room_links.py` (2), `test_hand_order.py` (6), `test_declaration.py` (2).
-
-## Mise à jour du 21 décembre 2026 — page Amis et courbes BeloElo
-
-- L’ancienne modale Amis devient une page responsive : liste d’amis et demandes
-  dans la colonne latérale, statistiques personnelles et courbe BeloElo,
-  résultats d’équipe et évolution de la synergie avec un filtre 10/20/50/tout.
-  Sur téléphone, le profil sélectionné remplace la liste et propose un retour.
-- L’accueil affiche la courbe personnelle sous le BeloElo ; les cinq dernières
-  parties sont compactes et l’accès complet à l’historique reste dans le menu
-  Compte.
-- `beloelo_player_history` et `beloelo_pair_history` conservent un point par
-  partie cotée. La migration initialise les courbes aux notes actuelles ; les
-  valeurs antérieures ne sont pas reconstituées. Les RPC vérifient le compte
-  connecté et l’amitié acceptée, et n’exposent pas de lignes d’historique brutes.
-- Migration appliquée sur Supabase ; RPC vérifiées avec les comptes de test
-  Zacharie/Eva et refus confirmé pour une paire sans amitié. `test_supabase_config`
-  et `test_beloelo` passent ; vérification Chromium locale des deux frontends
-  avec session Supabase simulée ; parcours mobile vérifié sur l’instance Flask,
-  avec retour à la liste et sans débordement horizontal.
