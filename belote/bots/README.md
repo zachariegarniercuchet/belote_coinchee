@@ -38,6 +38,10 @@ En défense, les défausses servent à charger les points sans message d'appel.
 À TA en défense, une entame revient en priorité dans la dernière couleur
 annoncée par le partenaire et encore jouable : maître détenu, sinon petite
 carte pour lui donner la main.
+À SA, si les vides publics localisent les cartes extérieures d'une couleur
+chez un seul adversaire, abandonner une purge perdante qui n'affranchit aucun nouveau
+maître lorsqu'une autre couleur permet de chercher le partenaire. Une vraie
+mise en main pour affranchir des cartes reste possible.
 
 Règle d'or : le moteur (`belote/cards.py`, `game.py`, …) ne sait rien des
 bots. Tout accès aux bots (serveur web, CLI, futurs tournois) passe par le

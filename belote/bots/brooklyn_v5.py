@@ -116,6 +116,36 @@ class BrooklynBotV5(BrooklynBotV4):
         # All legal cards are protected: one still has to be played.
         return min(legal, key=lambda c: (c.points(atout), -self._strength(c, atout)))
 
+    def _sa_keep_entry(self, hand, trick, legal, card):
+        """Stop an exhausted purge that only gives a known opponent the lead."""
+        if trick.atout is not ContractMode.SANS_ATOUT or master(self, card, hand, trick):
+            return card
+        suit = card.suit
+        voids = self._known_voids(trick)
+        partner = partner_of(self.player_id)
+        opponents = [p for p in range(4) if team_of(p) != team_of(self.player_id) and suit not in voids[p]]
+        if suit not in voids[partner] or len(opponents) != 1:
+            return card
+        held = [c for c in hand if c.suit == suit]
+        outside = self._unknown_ranks(suit, hand, trick)
+        beaters = [r for r in outside if Card(r, suit).strength_index(trick.atout)
+                   < card.strength_index(trick.atout)]
+        if not beaters:
+            return card
+        cheapest = max(beaters, key=lambda r: Card(r, suit).strength_index(trick.atout))
+
+        def winners(cards, unknown):
+            return sum(not any(Card(r, suit).strength_index(trick.atout) < c.strength_index(trick.atout)
+                               for r in unknown) for c in cards)
+
+        if winners([c for c in held if c != card], outside - {cheapest}) > winners(held, outside):
+            return card  # Surrendering this trick can establish additional winners.
+        alternatives = [c for c in legal if c.suit != suit]
+        if not alternatives:
+            return card
+        entry = [c for c in alternatives if c.suit not in voids[partner]]
+        return super().choose_card(hand, trick, entry) if entry else card
+
     def choose_card(self, hand, trick_state, legal_cards):
         trick = trick_state
         self._call_trick_seen = True
@@ -157,13 +187,15 @@ class BrooklynBotV5(BrooklynBotV4):
                             cards, key=lambda c: c.strength_index(trick.atout))
         if not trick.plays and isinstance(trick.atout, ContractMode):
             base = super().choose_card(hand, trick, legal_cards)
+            base = self._sa_keep_entry(hand, trick, legal_cards, base)
             if master(self, base, hand, trick):
                 return base
             response = self.calls.choose_lead(self, hand, trick, legal_cards)
             if response is not None:
-                return response
+                return self._sa_keep_entry(hand, trick, legal_cards, response)
             pool = self.calls.lead_pool(self, hand, trick, legal_cards)
-            return base if len(pool) == len(legal_cards) else super().choose_card(hand, trick, pool)
+            choice = base if len(pool) == len(legal_cards) else super().choose_card(hand, trick, pool)
+            return self._sa_keep_entry(hand, trick, legal_cards, choice)
         if (len(legal_cards) <= 1 or not trick.plays
                 or trick.atout is ContractMode.TOUT_ATOUT):
             return super().choose_card(hand, trick, legal_cards)
