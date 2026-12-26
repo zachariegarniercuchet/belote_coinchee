@@ -221,6 +221,21 @@ final) propose aussi **Rejouer la manche** : la dernière donne est annulée
 cartes et le même donneur. Le bouton n'apparaît que pour les joueurs humains
 et n'existe pas hors mode entraînement.
 
+Après un pli, du pli 3 au pli 7 (un seul palier par donne, qui tourne de 3 à
+7 selon le numéro de donne), chaque joueur humain répond à un petit QCM privé
+qui met la partie en pause sans décompte de temps : comptage des atouts ou
+d'une couleur, points des plis déjà joués (exact puis ±5 ou ±10 selon le pli),
+meilleure carte restante (atout ou couleur demandée) et questions « À ton
+avis » sur la localisation d'une carte ou du dernier atout, avec réponse
+déduite ou estimée. Les questions s'enchaînent parfois (nombre d'atouts
+restants, puis détenteur probable, puis meilleure carte). Le bouton **Passer**
+abandonne les questions restantes et affiche le bilan ; chaque réponse est
+corrigée avec la bonne réponse et une explication. Les énoncés ne dépendent
+que des faits publics (plis joués, belotes annoncées) ; la solution et le
+bilan restent dans l'état privé du siège, jamais dans l'état public, le
+plateau ou les spectateurs. Reprise de la partie une fois tous les humains
+revenus au jeu.
+
 Si l'environnement `.venv` a déjà été préparé, double-cliquer sur
 **`start-server.cmd`**, ou lancer cette commande PowerShell depuis la racine :
 

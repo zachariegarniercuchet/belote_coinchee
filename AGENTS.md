@@ -137,7 +137,8 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `tests/test_lobby.py` | Un parcours Socket.IO : changement de siège, bot restauré, conflit simultané, homonymes et reconnexion. |
 | `tests/test_spectators.py` | Salon public : annuaire avec créateur, spectateur sans main, reprise d'un siège de bot entre deux donnes, témoin privé, fermeture automatique des salons abandonnés. |
 | `tests/test_time_control.py` | Échiquier de temps du salon : réglage partagé et verrouillé au démarrage, coup forcé par le bot de secours, joueur viré quand son temps total est épuisé. |
-| `tests/test_training_mode.py` | Mode entraînement : réglage partagé/verrouillé, absence d'historique dans les deux frontends, valeurs double-dummy SA/TA/capot, légalité et indice privé asynchrone invalidé à chaque position, rejeu de la même manche dans les récapitulatifs intermédiaire et final. |
+| `belote/training_quiz.py` | QCM du mode entraînement : génération pure à partir des seuls faits publics (comptage, points, meilleure carte restante, localisation déduite ou estimée) aux plis 3 à 7. |
+| `tests/test_training_mode.py` | Mode entraînement : réglage partagé/verrouillé, absence d'historique dans les deux frontends, valeurs double-dummy SA/TA/capot, légalité et indice privé asynchrone invalidé à chaque position, rejeu de la même manche dans les récapitulatifs intermédiaire et final, QCM (module, pause privée, correction, Passer, reprise). |
 | `tests/test_supabase_config.py` | Injection des clés Supabase dans la page, repli invité sans configuration et service de `auth.js`. |
 | `tests/test_room_links.py` | QR code et lien de partage : URL publique déduite de l'hôte de la requête (Render), IP Wi-Fi en local et surcharge `PUBLIC_BASE_URL`. |
 | `requirements.txt` | Dépendances web : Flask, Flask-SocketIO et qrcode avec Pillow ; NumPy pour NeuroBot (chargé seulement à la création du bot). |
@@ -862,6 +863,34 @@ réutilisées. Le récapitulatif final reste ouvert en entraînement avec les
 sièges humains jusqu'au rejeu ou à « Retour au salon » (`new_game` arrête
 alors la session). Hors entraînement, rien ne change et le bouton n'apparaît
 pas.
+
+En mode entraînement toujours, un QCM privé (`belote/training_quiz.py`) est
+proposé après un pli, du pli 3 au pli 7 : `checkpoint_trick(donne_number)`
+vaut `3 + ((donne_number - 1) % 5)`, donc un seul palier par donne. Après le
+ramassage du pli, `NetworkGame._play_network_donne` appelle
+`run_training_quiz_checkpoint` (jamais après un tablage, ni au dernier pli) :
+la phase reste `"trick"` sans siège en attente ni échéance de temps, et le fil
+attend que chaque siège humain ait terminé son quiz (`_quiz_done`). Chaque
+siège reçoit 2 questions aux plis 3–4 et 3 questions aux plis 5–7, choisies
+par thèmes tournants selon la donne (repli SA/TA) : `count` (atouts ou couleur
+joués/restants), `points` (points des plis déjà joués uniquement, hors belote
+et dix de der ; tolérance ±10 au pli 3, ±5 aux plis 4–5, exacte aux plis 6–7,
+options espacées pour qu'une seule soit acceptée), `best` (meilleure carte
+restante à l'atout ou dans une couleur) et `opinion` (détenteur probable d'une
+carte ou du dernier atout, `deduction` si les vides publics ne laissent qu'un
+siège possible, sinon `estimation`). Les énoncés et options ne dépendent que
+des faits publics et ne varient pas avec les mains cachées ; seules la clé
+correcte et l'explication suivent le détenteur réel. Les cartes localisées par
+belote ne sont pas des cibles. Le payload `training_quiz` n'existe que dans
+`_build_for_player` (`GameSession._quiz`), jamais dans `_build_common`, le
+plateau ni les spectateurs ; en phase `question`, il n'expose ni clé correcte
+ni explication. Événements Socket.IO : `training_quiz_answer`,
+`training_quiz_skip` (marque la question courante et les suivantes passées,
+puis affiche le bilan) et `training_quiz_next` (question → correction →
+question/bilan → reprise). La correction et le bilan (`items`, `score`)
+révèlent les bonnes réponses uniquement dans l'état privé du siège. Le bouton
+`?` d'indice est invalidé pendant la pause. `stop()` réveille `_quiz_done`
+pour ne pas laisser de fil orphelin.
 
 Les salons et parties sont stockés en mémoire : un redémarrage perd leur
 état ; l'architecture actuelle suppose un seul processus serveur. Variables
