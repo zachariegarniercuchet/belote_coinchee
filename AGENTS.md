@@ -137,7 +137,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `tests/test_lobby.py` | Un parcours Socket.IO : changement de siège, bot restauré, conflit simultané, homonymes et reconnexion. |
 | `tests/test_spectators.py` | Salon public : annuaire avec créateur, spectateur sans main, reprise d'un siège de bot entre deux donnes, témoin privé, fermeture automatique des salons abandonnés. |
 | `tests/test_time_control.py` | Échiquier de temps du salon : réglage partagé et verrouillé au démarrage, coup forcé par le bot de secours, joueur viré quand son temps total est épuisé. |
-| `tests/test_training_mode.py` | Mode entraînement : réglage partagé/verrouillé, absence d'historique dans les deux frontends, valeurs double-dummy SA/TA/capot, légalité et indice privé asynchrone invalidé à chaque position. |
+| `tests/test_training_mode.py` | Mode entraînement : réglage partagé/verrouillé, absence d'historique dans les deux frontends, valeurs double-dummy SA/TA/capot, légalité et indice privé asynchrone invalidé à chaque position, rejeu de la même manche dans les récapitulatifs intermédiaire et final. |
 | `tests/test_supabase_config.py` | Injection des clés Supabase dans la page, repli invité sans configuration et service de `auth.js`. |
 | `tests/test_room_links.py` | QR code et lien de partage : URL publique déduite de l'hôte de la requête (Render), IP Wi-Fi en local et surcharge `PUBLIC_BASE_URL`. |
 | `requirements.txt` | Dépendances web : Flask, Flask-SocketIO et qrcode avec Pillow ; NumPy pour NeuroBot (chargé seulement à la création du bot). |
@@ -256,7 +256,7 @@ Tests de l'automatisme web (avec les dépendances de `requirements.txt`) :
 - Les événements principaux sont `create_room` (avec `visibility`),
   `join_lobby`, `take_seat`, `leave_seat`, `set_bot`, `set_target_score`,
   `set_time_control`, `start_game`, `bid_choice`, `play_card`,
-  `request_state`, `dismiss_recap`, `new_game`, `list_public_rooms` et
+  `request_state`, `dismiss_recap`, `replay_deal`, `new_game`, `list_public_rooms` et
   `request_takeover`. Les clients reçoivent notamment `lobby_update`,
   `state_update`, `public_rooms` et `error_message`.
 - Préserver les identifiants échangés : carte sous la forme `VALET_PIQUE`,
@@ -848,6 +848,18 @@ cours et le contrat ; il maximise les points de cartes restants de l'équipe
 `libcoinche_dd.so` (Linux, glibc 2.17) sont versionnées : Render n'a pas besoin
 de compiler le solveur. Si la bibliothèque est absente, le bouton signale
 l'indice indisponible et l'erreur est journalisée.
+
+En mode entraînement, les récapitulatifs intermédiaire et final proposent
+**Rejouer la manche** aux joueurs humains (`#btn-replay-deal`, événement
+`replay_deal` avec `code` et `game_id`). Le serveur n'accepte la demande que
+pour un siège humain occupé, au récapitulatif d'une donne terminée. Le rejeu
+retire la dernière donne des `donne_logs`, du score cumulé et de l'export,
+puis rejoue `initial_hands` avec le même donneur ; `donne_number` reste
+monotone pour que les clés client (bulles, plis, récapitulatif) ne soient pas
+réutilisées. Le récapitulatif final reste ouvert en entraînement avec les
+sièges humains jusqu'au rejeu ou à « Retour au salon » (`new_game` arrête
+alors la session). Hors entraînement, rien ne change et le bouton n'apparaît
+pas.
 
 Les salons et parties sont stockés en mémoire : un redémarrage perd leur
 état ; l'architecture actuelle suppose un seul processus serveur. Variables

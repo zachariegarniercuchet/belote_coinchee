@@ -215,6 +215,12 @@ compatible glibc 2.17) sont versionnées dans `belote/dd/` ; Render n'a pas
 d'étape de compilation à faire (voir `belote/dd/README.md`). Sans bibliothèque,
 le bouton signale simplement que l'indice est indisponible.
 
+En mode entraînement, le récapitulatif de chaque donne (y compris le bilan
+final) propose aussi **Rejouer la manche** : la dernière donne est annulée
+(score et historique de la partie), puis rejouée avec exactement les mêmes
+cartes et le même donneur. Le bouton n'apparaît que pour les joueurs humains
+et n'existe pas hors mode entraînement.
+
 Si l'environnement `.venv` a déjà été préparé, double-cliquer sur
 **`start-server.cmd`**, ou lancer cette commande PowerShell depuis la racine :
 
