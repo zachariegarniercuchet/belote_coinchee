@@ -260,6 +260,32 @@ class TrainingQuizSessionTests(unittest.TestCase):
         self.assertFalse(thread.is_alive())
 
 
+class TrainingQuizUiTests(unittest.TestCase):
+    def test_quiz_overlay_and_events_exist_in_both_frontends(self):
+        root = Path(__file__).resolve().parents[1]
+        for base in (root, root / "frontend-github-pages"):
+            with self.subTest(base=str(base)):
+                html = (base / "index.html").read_text(encoding="utf-8")
+                self.assertIn('id="training-quiz"', html)
+                self.assertIn('id="training-quiz-content"', html)
+                source = (base / "app.js").read_text(encoding="utf-8")
+                for marker in (
+                    "function renderTrainingQuiz",
+                    "trainingQuizSummaryHtml",
+                    "state.training_quiz",
+                    'socket.emit("training_quiz_answer"',
+                    'socket.emit("training_quiz_skip"',
+                    'socket.emit("training_quiz_next"',
+                    'id="training-quiz-confirm"',
+                    'id="training-quiz-skip"',
+                    'id="training-quiz-next"',
+                ):
+                    self.assertIn(marker, source)
+                css = (base / "style.css").read_text(encoding="utf-8")
+                self.assertIn("#training-quiz", css)
+                self.assertIn(".training-quiz-option", css)
+
+
 class TrainingReplayTests(unittest.TestCase):
     def build_auto_session(self, target_score):
         room = Room("REPLAY")

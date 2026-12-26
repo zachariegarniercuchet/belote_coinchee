@@ -113,6 +113,10 @@
   let trainingHintKey = null;
   let trainingHintRevealed = false;
   let trainingHintButton = null;
+  // Quiz QCM du mode entraînement : la sélection reste locale jusqu'à la
+  // validation ; le serveur seul corrige et fait avancer le quiz.
+  let trainingQuizDraft = { key: null, option: null };
+  let trainingQuizFocusKey = null;
 
   // Bulles d'annonce (enchères / coinche) : elles restent affichées tant que
   // dure la phase d'enchères (la nouvelle annonce d'un joueur remplace la
@@ -655,6 +659,10 @@
       trainingHintButton.parentElement.classList.remove("has-training-hint");
       trainingHintButton.parentElement.removeChild(trainingHintButton);
     }
+    trainingQuizDraft = { key: null, option: null };
+    trainingQuizFocusKey = null;
+    document.getElementById("training-quiz").classList.add("hidden");
+    document.getElementById("training-quiz-content").replaceChildren();
     document.getElementById("training-badge").classList.add("hidden");
     document.getElementById("donne-recap").classList.remove("recap-final");
     ["donne-recap", "claim-notice", "last-trick-popup"].forEach(id =>
@@ -964,6 +972,7 @@
 
     renderClaim(state);
     renderDonneRecap(state);
+    renderTrainingQuiz(state);
     renderRedeal(state, controllerMode);
   }
 
@@ -2168,6 +2177,181 @@
     // le fond ou la barre de defilement ne le ferme pas : seul le bouton
     // "Pret" (gere ci-dessus avec stopPropagation) valide un siege.
     if (event.target.closest("#donne-recap-content")) return;
+  });
+
+
+  // ------------------------------------------------------------------
+  // Quiz QCM du mode entraînement (payload privé du siège, jamais partagé)
+  // ------------------------------------------------------------------
+  function trainingQuizSummaryHtml(quiz) {
+    const summary = quiz.summary || { items: [], score: {} };
+    const score = summary.score || {};
+    const total = score.total ?? quiz.total ?? 0;
+    const correct = score.correct || 0;
+    const skipped = score.skipped || 0;
+    let html = '<p class="training-quiz-score"><strong>' + correct + '</strong> bonne' +
+      (correct > 1 ? "s" : "") + ' réponse' + (correct > 1 ? "s" : "") +
+      ' sur ' + total + (skipped ? ' · ' + skipped + ' passée' + (skipped > 1 ? "s" : "") : "") +
+      '</p><ul class="training-quiz-summary">';
+    (summary.items || []).forEach(item => {
+      const status = item.skipped ? "skipped" : (item.correct ? "success" : "failed");
+      const badge = item.skipped ? "Passée" : (item.correct ? "Bonne réponse" : "Réponse incorrecte");
+      html += '<li class="training-quiz-item ' + status + '">' +
+        '<div class="training-quiz-item-head">' +
+        '<span class="training-quiz-item-category">' + escapeHtml(item.category_label || "") + '</span>' +
+        '<span class="training-quiz-item-badge">' + badge + '</span></div>' +
+        '<p class="training-quiz-item-prompt">' + escapeHtml(item.prompt || "") + '</p>' +
+        '<p class="training-quiz-item-answer">' +
+        (item.skipped ? "Passée" : "Ta réponse : " + escapeHtml(item.your_answer ?? "—")) + '</p>' +
+        '<p class="training-quiz-item-answer">Bonne réponse : ' +
+        escapeHtml(item.correct_answer || "") + '</p>' +
+        '<p class="training-quiz-explanation">' + escapeHtml(item.explanation || "") + '</p>' +
+        '</li>';
+    });
+    html += '</ul><div class="training-quiz-actions">' +
+      '<button type="button" id="training-quiz-next" class="btn btn-primary">Reprendre la partie</button></div>';
+    return html;
+  }
+
+  function renderTrainingQuiz(state) {
+    const overlay = document.getElementById("training-quiz");
+    const content = document.getElementById("training-quiz-content");
+    const quiz = state && state.training_mode && Number.isInteger(state.your_seat)
+      ? state.training_quiz : null;
+    if (!quiz) {
+      overlay.classList.add("hidden");
+      content.replaceChildren();
+      trainingQuizDraft = { key: null, option: null };
+      trainingQuizFocusKey = null;
+      return;
+    }
+    const question = quiz.question || null;
+    const questionKey = question
+      ? quiz.quiz_id + ":" + quiz.stage + ":" + quiz.index + ":" + question.id : null;
+    if (trainingQuizDraft.key !== questionKey) {
+      trainingQuizDraft = { key: questionKey, option: null };
+    }
+    const summary = quiz.stage === "summary";
+    const progress = summary ? "Bilan" : "Question " + quiz.index + " / " + quiz.total;
+    let html = '<div class="training-quiz-head">' +
+      '<span class="training-quiz-kicker">Quiz d’entraînement</span>' +
+      '<span class="training-quiz-progress">' + escapeHtml(progress) + '</span></div>' +
+      '<h2 id="training-quiz-title">' +
+      escapeHtml(summary ? "Bilan du quiz" : (question ? question.category_label : "Quiz")) +
+      '</h2>';
+    if (summary) {
+      html += trainingQuizSummaryHtml(quiz);
+    } else if (question) {
+      const feedback = quiz.stage === "feedback";
+      const accepted = new Set(question.accepted_keys || []);
+      html += '<p class="training-quiz-prompt">' + escapeHtml(question.prompt) + '</p>' +
+        '<div class="training-quiz-options" role="group" aria-label="Réponses possibles">';
+      question.options.forEach(option => {
+        if (feedback) {
+          const correct = accepted.has(option.key) || option.key === question.correct_key;
+          const selected = option.key === question.selected_key;
+          const cls = "training-quiz-option" +
+            (correct ? " is-correct" : "") +
+            (selected && !correct ? " is-wrong" : "") +
+            (selected ? " is-selected" : "");
+          const mark = correct ? " ✓" : (selected ? " ✗" : "");
+          html += '<div class="' + cls + '" data-option-key="' + escapeHtml(option.key) + '">' +
+            escapeHtml(option.label) + mark + '</div>';
+        } else {
+          const selected = option.key === trainingQuizDraft.option;
+          html += '<button type="button" class="training-quiz-option' +
+            (selected ? " is-selected" : "") + '" data-option-key="' +
+            escapeHtml(option.key) + '" aria-pressed="' + (selected ? "true" : "false") + '">' +
+            escapeHtml(option.label) + '</button>';
+        }
+      });
+      html += '</div>';
+      if (feedback) {
+        const labels = (question.correct_labels || []).join(" / ");
+        html += '<div class="training-quiz-feedback ' +
+          (question.is_correct ? "success" : "failed") + '" role="status">' +
+          '<strong>' + (question.is_correct ? "Bonne réponse !" : "Mauvaise réponse") + '</strong>' +
+          (question.is_correct ? "" :
+            '<p class="training-quiz-answer">Bonne réponse : ' +
+            escapeHtml(labels) + '</p>') +
+          '<p class="training-quiz-explanation">' +
+          escapeHtml(question.explanation || "") + '</p></div>';
+      }
+      html += '<div class="training-quiz-actions">';
+      if (feedback) {
+        html += '<button type="button" id="training-quiz-next" class="btn btn-primary">' +
+          (quiz.index >= quiz.total ? "Voir le bilan" : "Question suivante") + '</button>';
+      } else {
+        html += '<button type="button" id="training-quiz-skip" class="btn btn-secondary">Passer</button>' +
+          '<button type="button" id="training-quiz-confirm" class="btn btn-primary"' +
+          (trainingQuizDraft.option ? "" : " disabled") + '>Valider</button>';
+      }
+      html += '</div>';
+    }
+    content.innerHTML = html;
+    overlay.classList.remove("hidden");
+    const focusKey = quiz.quiz_id + ":" + quiz.stage + ":" + quiz.index + ":" +
+      (question ? question.id : "summary");
+    if (trainingQuizFocusKey !== focusKey) {
+      trainingQuizFocusKey = focusKey;
+      const target = content.querySelector(".training-quiz-options button:not(:disabled)") ||
+        content.querySelector(".training-quiz-actions .btn");
+      if (target) target.focus({ preventScroll: true });
+    }
+  }
+
+  document.getElementById("training-quiz-content").addEventListener("click", event => {
+    event.stopPropagation();
+    const state = lastRenderedState;
+    const quiz = state && state.training_quiz;
+    if (!quiz) return;
+    const option = event.target.closest("button.training-quiz-option[data-option-key]");
+    if (option && quiz.stage === "question") {
+      event.preventDefault();
+      trainingQuizDraft = { ...trainingQuizDraft, option: option.dataset.optionKey };
+      document.querySelectorAll("#training-quiz-content .training-quiz-option[data-option-key]")
+        .forEach(el => {
+          const selected = el === option;
+          el.classList.toggle("is-selected", selected);
+          if (el.hasAttribute("aria-pressed")) el.setAttribute("aria-pressed", selected ? "true" : "false");
+        });
+      const confirm = document.getElementById("training-quiz-confirm");
+      if (confirm) confirm.disabled = false;
+      return;
+    }
+    if (event.target.closest("#training-quiz-confirm")) {
+      event.preventDefault();
+      const current = quiz.question;
+      const questionKey = quiz.quiz_id + ":" + quiz.stage + ":" + quiz.index + ":" +
+        (current ? current.id : "");
+      const optionKey = trainingQuizDraft.option;
+      if (!current || !optionKey || trainingQuizDraft.key !== questionKey) return;
+      socket.emit("training_quiz_answer", {
+        code: roomCode,
+        game_id: state.game_id,
+        quiz_id: quiz.quiz_id,
+        question_id: current.id,
+        option: optionKey,
+      });
+      return;
+    }
+    if (event.target.closest("#training-quiz-skip")) {
+      event.preventDefault();
+      socket.emit("training_quiz_skip", {
+        code: roomCode,
+        game_id: state.game_id,
+        quiz_id: quiz.quiz_id,
+      });
+      return;
+    }
+    if (event.target.closest("#training-quiz-next")) {
+      event.preventDefault();
+      socket.emit("training_quiz_next", {
+        code: roomCode,
+        game_id: state.game_id,
+        quiz_id: quiz.quiz_id,
+      });
+    }
   });
 
 
