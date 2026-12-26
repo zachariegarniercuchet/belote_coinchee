@@ -1868,8 +1868,10 @@
       "Pli " + handReviewStep + " / " + tricks.length + " · Remporté par " + nameOf(state, currentTrick.winner) +
       " · Équipe " + (currentTrick.winner % 2 === 0 ? "A" : "B");
     document.getElementById("hand-review-status").textContent = status;
+    const coinche = c.coinche_state === "COINCHE" ? " (coinché)" :
+      c.coinche_state === "SURCOINCHE" ? " (surcoinché)" : "";
     document.getElementById("hand-review-contract").textContent =
-      "Contrat : " + (c.is_capot ? "Capot" : c.points) + " " + c.symbol + " · " + nameOf(state, c.player) +
+      "Contrat : " + (c.is_capot ? "Capot" : c.points) + " " + c.symbol + coinche + " · " + nameOf(state, c.player) +
       (deal.claimed ? " · Fin tablée : les derniers plis sont résolus automatiquement." : "");
     const viewer = Number.isInteger(state.your_seat) ? state.your_seat : 0;
     const symbols = { PIQUE: "♠", COEUR: "♥", TREFLE: "♣", CARREAU: "♦" };
