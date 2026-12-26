@@ -679,6 +679,56 @@ def on_replay_deal(data):
         session.request_replay(seat)
 
 
+@socketio.on("training_quiz_answer")
+def on_training_quiz_answer(data):
+    """Réponse à une question du quiz d'entraînement (état privé du siège)."""
+    data = data or {}
+    room = rooms.get(data.get("code"))
+    if not room or not room.game_session:
+        return
+    session = room.game_session
+    if data.get("game_id") not in (None, session.game_id):
+        return
+    seat = room.seat_of_sid(request.sid)
+    if seat not in PLAYER_SEATS:
+        return
+    room.touch()
+    session.submit_quiz_answer(
+        seat, data.get("quiz_id"), data.get("question_id"), data.get("option"))
+
+
+@socketio.on("training_quiz_skip")
+def on_training_quiz_skip(data):
+    """Passe le quiz courant : le bilan avec les bonnes réponses s'affiche."""
+    data = data or {}
+    room = rooms.get(data.get("code"))
+    if not room or not room.game_session:
+        return
+    session = room.game_session
+    if data.get("game_id") not in (None, session.game_id):
+        return
+    seat = room.seat_of_sid(request.sid)
+    if seat in PLAYER_SEATS:
+        room.touch()
+        session.skip_quiz(seat, data.get("quiz_id"))
+
+
+@socketio.on("training_quiz_next")
+def on_training_quiz_next(data):
+    """Question suivante, bilan, puis reprise de la partie."""
+    data = data or {}
+    room = rooms.get(data.get("code"))
+    if not room or not room.game_session:
+        return
+    session = room.game_session
+    if data.get("game_id") not in (None, session.game_id):
+        return
+    seat = room.seat_of_sid(request.sid)
+    if seat in PLAYER_SEATS:
+        room.touch()
+        session.advance_quiz(seat, data.get("quiz_id"))
+
+
 @socketio.on("new_game")
 def on_new_game(data):
     room = rooms.get((data or {}).get("code"))

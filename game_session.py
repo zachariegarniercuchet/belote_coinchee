@@ -31,6 +31,7 @@ from belote.game import DonneLog, Game
 from belote.player import Player
 from belote.scoring import (compute_donne_score, find_belotes, belote_points_by_team,
                             BELOTE_BONUS, DIX_DE_DER_CAPOT, DIX_DE_DER_NORMAL)
+from belote.training_quiz import CATEGORY_LABELS, QuizSnapshot, build_quiz, checkpoint_trick
 from belote.trick import TrickState, team_of
 
 from extensions import socketio
@@ -355,6 +356,13 @@ class NetworkGame(Game):
             self.session.sleep(random.uniform(*TRICK_COLLECT_PAUSE_RANGE) +
                                (LAST_TRICK_EXTRA_PAUSE if last_trick else 0))
 
+            # Quiz d'entraînement : pause entre deux plis, après le ramassage
+            # du pli et avant le suivant. Aucun temps de joueur ne court ici.
+            if (self.session.training_mode and not last_trick
+                    and not self.session._stop
+                    and len(log.tricks) == self.session.training_quiz_checkpoint()):
+                self.session.run_training_quiz_checkpoint(hands, log, contract)
+
             leader = winner
 
         capot_team = 0 if tricks_won_by_team[0] == 8 else (1 if tricks_won_by_team[1] == 8 else None)
@@ -417,6 +425,10 @@ class GameSession:
         self._hint_generation = 0
         self._hint_status = "none"
         self._hint_cards: list[str] = []
+        # Quiz QCM du mode entraînement : état privé par siège, généré une
+        # fois par donne après un pli choisi entre 3 et 7.
+        self._quiz: dict | None = None
+        self._quiz_done = threading.Event()
 
         # Réglages figés au démarrage : échiquier de temps (secondes, 0 =
         # illimité) et choix de bots — priorité à l'argument explicite, sinon
@@ -523,6 +535,7 @@ class GameSession:
     def stop(self):
         self._stop = True
         self._recap_closed.set()
+        self._quiz_done.set()
 
     # --- Mode entraînement : rejouer la manche ----------------------------
 
@@ -843,6 +856,249 @@ class GameSession:
             status = self._hint_status
             cards = list(self._hint_cards) if status == "ready" else []
         return {"status": status, "cards": cards}
+
+    # --- Mode entraînement : quiz QCM ---------------------------------------
+
+    def training_quiz_checkpoint(self) -> int:
+        """Pli (3 à 7) après lequel le quiz est proposé pour la donne en cours."""
+        return checkpoint_trick(self.ctx.donne_number)
+
+    def _quiz_human_seats(self) -> list[int]:
+        return [seat for seat in PLAYER_SEATS
+                if isinstance(self.players.get(seat), NetworkPlayer)]
+
+    @staticmethod
+    def _public_quiz_question(question) -> dict:
+        """Partie d'une question visible avant la réponse (sans solution)."""
+        return {
+            "id": question.id,
+            "category": question.category,
+            "category_label": CATEGORY_LABELS.get(question.category, question.category),
+            "prompt": question.prompt,
+            "options": [{"key": option.key, "label": option.label}
+                        for option in question.options],
+        }
+
+    def run_training_quiz_checkpoint(self, hands, log, contract):
+        """Pause le fil de jeu jusqu'aux réponses ou au passage de chaque humain."""
+        if not self.training_mode:
+            return
+        seats = self._quiz_human_seats()
+        if not seats:
+            return
+        snapshot_hands = {
+            seat: tuple(hands.get(seat, ())) for seat in PLAYER_SEATS
+        }
+        tricks = tuple(tuple(trick) for trick in log.tricks)
+        winners = tuple(log.trick_winners)
+        announcements = tuple(dict(entry) for entry in self.ctx.belote_announcements)
+        checkpoint = len(log.tricks)
+        quiz_seats = {}
+        for seat in seats:
+            snapshot = QuizSnapshot(
+                viewer=seat,
+                hands=snapshot_hands,
+                tricks=tricks,
+                trick_winners=winners,
+                atout=contract.suit,
+                checkpoint=checkpoint,
+                donne_number=self.ctx.donne_number,
+                belote_announcements=announcements,
+            )
+            questions = build_quiz(snapshot)
+            if not questions:
+                continue
+            quiz_seats[seat] = {
+                "questions": questions,
+                "index": 0,
+                "stage": "question",
+                "selected_key": None,
+                "records": [None] * len(questions),
+                "finished": False,
+            }
+        if not quiz_seats:
+            return
+        quiz_id = uuid.uuid4().hex
+        with self._lock:
+            self._quiz = {
+                "id": quiz_id,
+                "seats": quiz_seats,
+                "remaining": set(quiz_seats),
+            }
+            self._quiz_done.clear()
+        # Le pli vient d'être ramassé : aucun tour de carte ni horloge active.
+        self.ctx.waiting_seat = None
+        self.ctx.waiting_kind = None
+        self.ctx.pending_legal_cards = None
+        self.ctx.turn_deadline = None
+        self._invalidate_training_hint()
+        self.broadcast()
+        while not self._stop:
+            with self._lock:
+                if self._quiz is None:
+                    break
+            self._quiz_done.wait(0.2)
+        with self._lock:
+            self._quiz = None
+
+    def _training_quiz_payload(self, seat: int):
+        """Quiz privé du siège : jamais la solution avant la réponse."""
+        with self._lock:
+            quiz = self._quiz
+            if not quiz:
+                return None
+            state = quiz["seats"].get(seat)
+            if state is None or state["finished"]:
+                return None
+            quiz_id = quiz["id"]
+            questions = state["questions"]
+            index = state["index"]
+            stage = state["stage"]
+            selected_key = state["selected_key"]
+            records = list(state["records"])
+        total = len(questions)
+        payload = {
+            "quiz_id": quiz_id,
+            "stage": stage,
+            "index": min(index + 1, total),
+            "total": total,
+        }
+        if stage == "question":
+            payload["question"] = self._public_quiz_question(questions[index])
+            return payload
+        if stage == "feedback":
+            question = questions[index]
+            record = records[index] or {}
+            data = self._public_quiz_question(question)
+            data.update({
+                "selected_key": selected_key,
+                "selected_label": (
+                    question.option_label(selected_key) if selected_key else ""
+                ),
+                "is_correct": bool(record.get("correct")),
+                "accepted_keys": [
+                    option.key for option in question.options
+                    if option.key in question.accepted_keys
+                ],
+                "correct_key": question.correct_key,
+                "correct_labels": question.correct_labels(),
+                "explanation": question.explanation,
+                "mode": question.mode,
+                "tolerance": question.tolerance,
+            })
+            payload["question"] = data
+            return payload
+        if stage == "summary":
+            items = []
+            correct_count = answered_count = skipped_count = 0
+            for question, record in zip(questions, records):
+                record = record or {}
+                skipped = bool(record.get("skipped"))
+                is_correct = bool(record.get("correct"))
+                if skipped:
+                    skipped_count += 1
+                else:
+                    answered_count += 1
+                    if is_correct:
+                        correct_count += 1
+                option_key = record.get("option_key")
+                items.append({
+                    "id": question.id,
+                    "category": question.category,
+                    "category_label": CATEGORY_LABELS.get(
+                        question.category, question.category),
+                    "prompt": question.prompt,
+                    "your_answer": (
+                        question.option_label(option_key) if option_key else None
+                    ),
+                    "skipped": skipped,
+                    "correct": is_correct,
+                    "correct_answer": " / ".join(question.correct_labels()),
+                    "explanation": question.explanation,
+                })
+            payload["summary"] = {
+                "items": items,
+                "score": {
+                    "correct": correct_count,
+                    "answered": answered_count,
+                    "skipped": skipped_count,
+                    "total": total,
+                },
+            }
+            return payload
+        return None
+
+    def submit_quiz_answer(self, seat, quiz_id, question_id, option_key) -> bool:
+        with self._lock:
+            quiz = self._quiz
+            if not quiz or quiz["id"] != quiz_id:
+                return False
+            state = quiz["seats"].get(seat)
+            if (state is None or state["finished"]
+                    or state["stage"] != "question"):
+                return False
+            question = state["questions"][state["index"]]
+            if question.id != question_id:
+                return False
+            if option_key not in {option.key for option in question.options}:
+                return False
+            state["records"][state["index"]] = {
+                "option_key": option_key,
+                "correct": question.is_correct(option_key),
+                "skipped": False,
+            }
+            state["selected_key"] = option_key
+            state["stage"] = "feedback"
+        self.broadcast()
+        return True
+
+    def skip_quiz(self, seat, quiz_id) -> bool:
+        """Passer termine le quiz et affiche le bilan avec toutes les réponses."""
+        with self._lock:
+            quiz = self._quiz
+            if not quiz or quiz["id"] != quiz_id:
+                return False
+            state = quiz["seats"].get(seat)
+            if (state is None or state["finished"]
+                    or state["stage"] != "question"):
+                return False
+            for index in range(state["index"], len(state["questions"])):
+                if state["records"][index] is None:
+                    state["records"][index] = {
+                        "option_key": None,
+                        "correct": False,
+                        "skipped": True,
+                    }
+            state["selected_key"] = None
+            state["stage"] = "summary"
+        self.broadcast()
+        return True
+
+    def advance_quiz(self, seat, quiz_id) -> bool:
+        with self._lock:
+            quiz = self._quiz
+            if not quiz or quiz["id"] != quiz_id:
+                return False
+            state = quiz["seats"].get(seat)
+            if state is None or state["finished"]:
+                return False
+            if state["stage"] == "feedback":
+                if state["index"] + 1 < len(state["questions"]):
+                    state["index"] += 1
+                    state["selected_key"] = None
+                    state["stage"] = "question"
+                else:
+                    state["stage"] = "summary"
+            elif state["stage"] == "summary":
+                state["finished"] = True
+                quiz["remaining"].discard(seat)
+                if not quiz["remaining"]:
+                    self._quiz = None
+                    self._quiz_done.set()
+            else:
+                return False
+        self.broadcast()
+        return True
 
     def arm_fallback_bots(self):
         """Prépare, pour chaque siège humain, le bot de secours du temps par coup.
@@ -1271,6 +1527,9 @@ class GameSession:
         hint = self._training_hint_payload(seat, your_turn)
         if hint is not None:
             payload["training_hint"] = hint
+        quiz = self._training_quiz_payload(seat)
+        if quiz is not None:
+            payload["training_quiz"] = quiz
         return payload
 
     def broadcast(self):

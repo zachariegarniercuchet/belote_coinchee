@@ -19,6 +19,14 @@ from unittest.mock import patch
 from belote.bidding import BidAction, BiddingState, Contract
 from belote.cards import Card, ContractMode, Rank, Suit
 from belote.dd import best_cards, card_values, is_available, lib_path
+from belote.training_quiz import (
+    CATEGORY_LABELS,
+    QuizSnapshot,
+    build_quiz,
+    checkpoint_trick,
+    points_from_tricks,
+    public_voids,
+)
 from belote.trick import TrickState, legal_cards
 import game_session
 from game_session import GameSession
@@ -111,6 +119,147 @@ class TrainingLobbyTests(unittest.TestCase):
             self.assertIn("if (state.training_mode) return;", body_start)
 
 
+class TrainingQuizSessionTests(unittest.TestCase):
+    @staticmethod
+    def wait_until(predicate, timeout=5):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.01)
+        return False
+
+    def build_auto_quiz_session(self, room):
+        session = GameSession(room, target_score=100000)
+        session.sleep = lambda *_: None
+        actions = [BidAction.enchere(80, Suit.PIQUE)] + [BidAction.passe()] * 3
+        for player in session.players.values():
+            player.choose_bid = lambda hand, bidding, legal: actions[len(bidding.history)]
+            player.choose_card = lambda hand, trick, legal: legal[0]
+        return session
+
+    def test_checkpoint_pauses_quiz_privately_then_resumes_after_skip(self):
+        room = Room("QUIZ")
+        room.training_mode = True
+        room.take_seat(0, "sid-0", "Joueuse")
+        room.take_seat("board", "sid-board", "Plateau")
+        room.add_spectator("sid-spec", "Visiteur")
+        session = self.build_auto_quiz_session(room)
+        emitted = {}
+
+        class FakeSocketIO:
+            def emit(self, event, payload=None, **kwargs):
+                if event == "state_update":
+                    emitted[kwargs.get("to")] = payload
+
+        thread = threading.Thread(target=session.run, daemon=True)
+        with patch.object(game_session, "socketio", FakeSocketIO()), \
+                patch.object(game_session, "find_claim", return_value=None):
+            thread.start()
+            try:
+                self.assertTrue(self.wait_until(
+                    lambda: session._quiz is not None
+                    and session.ctx.waiting_seat is None))
+                # Pause au pli 3 de la première donne : personne ne joue,
+                # aucune horloge de tour ne court.
+                self.assertEqual(session.ctx.phase, "trick")
+                self.assertEqual(session.ctx.waiting_kind, None)
+                self.assertEqual(sum(len(hand) for hand in session.ctx.hands.values()), 20)
+                with session._lock:
+                    self.assertEqual(set(session._quiz["seats"]), {0})
+                    questions = session._quiz["seats"][0]["questions"]
+                    self.assertEqual(len(questions), 2)
+                    correct_key = questions[0].correct_key
+
+                common = session._build_common()
+                self.assertNotIn("training_quiz", common)
+                emitted.clear()
+                session.broadcast()
+                own = emitted["sid-0"]
+                self.assertNotIn("training_quiz", emitted["sid-board"])
+                self.assertNotIn("training_quiz", emitted["sid-spec"])
+                self.assertNotIn("training_quiz",
+                                 session._build_for_player(common, 1))
+                quiz = own["training_quiz"]
+                self.assertEqual(quiz["stage"], "question")
+                self.assertEqual((quiz["index"], quiz["total"]), (1, 2))
+                question = quiz["question"]
+                self.assertEqual(set(question), {
+                    "id", "category", "category_label", "prompt", "options",
+                })
+                self.assertTrue(all(set(option) == {"key", "label"}
+                                    for option in question["options"]))
+                for secret in ("correct_key", "accepted_keys", "explanation",
+                               "mode", "tolerance"):
+                    self.assertNotIn(secret, question)
+
+                quiz_id = quiz["quiz_id"]
+                options = [option["key"] for option in question["options"]]
+                wrong_key = next(key for key in options if key != correct_key)
+                self.assertFalse(session.submit_quiz_answer(
+                    0, "autre-quiz", question["id"], wrong_key))
+                self.assertFalse(session.submit_quiz_answer(
+                    0, quiz_id, question["id"], "option-inconnue"))
+                self.assertFalse(session.submit_quiz_answer(
+                    0, quiz_id, "q2", wrong_key))
+                self.assertTrue(session.submit_quiz_answer(
+                    0, quiz_id, question["id"], wrong_key))
+
+                common = session._build_common()
+                feedback = session._build_for_player(
+                    common, 0)["training_quiz"]
+                self.assertEqual(feedback["stage"], "feedback")
+                self.assertFalse(feedback["question"]["is_correct"])
+                self.assertEqual(feedback["question"]["selected_key"], wrong_key)
+                self.assertEqual(feedback["question"]["correct_key"], correct_key)
+                self.assertIn(correct_key,
+                              feedback["question"]["accepted_keys"])
+                self.assertTrue(feedback["question"]["correct_labels"])
+                self.assertTrue(feedback["question"]["explanation"])
+                # Une seconde réponse sur la même question est refusée.
+                self.assertFalse(session.submit_quiz_answer(
+                    0, quiz_id, question["id"], correct_key))
+
+                self.assertTrue(session.advance_quiz(0, quiz_id))
+                next_quiz = session._build_for_player(
+                    session._build_common(), 0)["training_quiz"]
+                self.assertEqual(next_quiz["stage"], "question")
+                self.assertEqual(next_quiz["index"], 2)
+                self.assertNotIn("correct_key", next_quiz["question"])
+                self.assertNotIn("accepted_keys", next_quiz["question"])
+
+                # Passer termine le quiz et affiche le bilan avec les réponses.
+                self.assertTrue(session.skip_quiz(0, quiz_id))
+                summary_quiz = session._build_for_player(
+                    session._build_common(), 0)["training_quiz"]
+                self.assertEqual(summary_quiz["stage"], "summary")
+                summary = summary_quiz["summary"]
+                self.assertEqual(len(summary["items"]), 2)
+                self.assertFalse(summary["items"][0]["skipped"])
+                self.assertFalse(summary["items"][0]["correct"])
+                self.assertTrue(summary["items"][0]["correct_answer"])
+                self.assertTrue(summary["items"][0]["explanation"])
+                self.assertTrue(summary["items"][1]["skipped"])
+                self.assertIsNone(summary["items"][1]["your_answer"])
+                self.assertEqual(summary["score"], {
+                    "correct": 0, "answered": 1, "skipped": 1, "total": 2,
+                })
+                self.assertFalse(session.skip_quiz(0, quiz_id))
+
+                self.assertTrue(session.advance_quiz(0, quiz_id))
+                self.assertIsNone(session._quiz)
+                self.assertNotIn("training_quiz", session._build_for_player(
+                    session._build_common(), 0))
+                self.assertFalse(session.advance_quiz(0, quiz_id))
+                # Le fil reprend : les cartes du pli suivant sont jouées.
+                self.assertTrue(self.wait_until(
+                    lambda: sum(len(hand) for hand in session.ctx.hands.values()) < 20))
+            finally:
+                session.stop()
+                thread.join(2)
+        self.assertFalse(thread.is_alive())
+
+
 class TrainingReplayTests(unittest.TestCase):
     def build_auto_session(self, target_score):
         room = Room("REPLAY")
@@ -118,6 +267,9 @@ class TrainingReplayTests(unittest.TestCase):
         room.take_seat(0, "sid-0", "Joueuse")
         session = GameSession(room, target_score=target_score)
         session.sleep = lambda *_: None
+        # Ces parcours ciblent le rejeu de manche : neutraliser la pause QCM
+        # du mode entraînement (couverte par les tests dédiés du quiz).
+        session.run_training_quiz_checkpoint = lambda *args, **kwargs: None
         actions = [BidAction.enchere(80, Suit.PIQUE)] + [BidAction.passe()] * 3
         for player in session.players.values():
             player.choose_bid = lambda hand, bidding, legal: actions[len(bidding.history)]
@@ -425,6 +577,228 @@ class TrainingHintTests(unittest.TestCase):
         common = session._build_common()
         self.assertFalse(common["training_mode"])
         self.assertNotIn("training_hint", session._build_for_player(common, 0))
+
+
+def training_quiz_deal():
+    """Donne cohérente de sept plis (atout Pique) pour les tests du quiz."""
+    tricks = (
+        ((0, C(Rank.ROI, Suit.TREFLE)), (1, C(Rank.DAME, Suit.TREFLE)),
+         (2, C(Rank.DIX, Suit.TREFLE)), (3, C(Rank.VALET, Suit.TREFLE))),
+        ((2, C(Rank.NEUF, Suit.TREFLE)), (3, C(Rank.DIX, Suit.PIQUE)),
+         (0, C(Rank.SEPT, Suit.TREFLE)), (1, C(Rank.VALET, Suit.PIQUE))),
+        ((1, C(Rank.ROI, Suit.COEUR)), (2, C(Rank.HUIT, Suit.TREFLE)),
+         (3, C(Rank.DAME, Suit.COEUR)), (0, C(Rank.HUIT, Suit.COEUR))),
+        ((1, C(Rank.DAME, Suit.CARREAU)), (2, C(Rank.HUIT, Suit.CARREAU)),
+         (3, C(Rank.NEUF, Suit.PIQUE)), (0, C(Rank.AS, Suit.PIQUE))),
+        ((3, C(Rank.NEUF, Suit.COEUR)), (0, C(Rank.VALET, Suit.COEUR)),
+         (1, C(Rank.AS, Suit.CARREAU)), (2, C(Rank.SEPT, Suit.CARREAU))),
+        ((0, C(Rank.SEPT, Suit.PIQUE)), (1, C(Rank.HUIT, Suit.PIQUE)),
+         (2, C(Rank.AS, Suit.TREFLE)), (3, C(Rank.ROI, Suit.PIQUE))),
+        ((3, C(Rank.DAME, Suit.PIQUE)), (0, C(Rank.AS, Suit.COEUR)),
+         (1, C(Rank.NEUF, Suit.CARREAU)), (2, C(Rank.DIX, Suit.CARREAU))),
+    )
+    winners = (2, 1, 1, 3, 0, 3, 3)
+    final_hands = {
+        0: (C(Rank.DIX, Suit.COEUR),),
+        1: (C(Rank.VALET, Suit.CARREAU),),
+        2: (C(Rank.ROI, Suit.CARREAU),),
+        3: (C(Rank.SEPT, Suit.COEUR),),
+    }
+    return tricks, winners, final_hands
+
+
+def training_quiz_snapshot(checkpoint, *, viewer=0, atout=Suit.PIQUE,
+                           donne_number=2, belote_announcements=(),
+                           tricks=None, trick_winners=None):
+    all_tricks, all_winners, final_hands = training_quiz_deal()
+    if tricks is None:
+        tricks = all_tricks[:checkpoint]
+    if trick_winners is None:
+        trick_winners = all_winners[:checkpoint]
+    later = all_tricks[len(tricks):]
+    hands = {}
+    for seat in range(4):
+        cards = list(final_hands[seat])
+        for trick in later:
+            cards.extend(card for played, card in trick if played == seat)
+        hands[seat] = tuple(cards)
+    return QuizSnapshot(
+        viewer=viewer,
+        hands=hands,
+        tricks=tuple(tuple(trick) for trick in tricks),
+        trick_winners=tuple(trick_winners),
+        atout=atout,
+        checkpoint=checkpoint,
+        donne_number=donne_number,
+        belote_announcements=tuple(belote_announcements),
+    )
+
+
+def belote_localization_snapshot(viewer=0, swap_hidden=False):
+    """Trois plis où le siège 3 a annoncé le roi de pique et garde la dame."""
+    tricks = (
+        ((0, C(Rank.ROI, Suit.COEUR)), (1, C(Rank.DAME, Suit.COEUR)),
+         (2, C(Rank.VALET, Suit.COEUR)), (3, C(Rank.NEUF, Suit.COEUR))),
+        ((0, C(Rank.VALET, Suit.PIQUE)), (1, C(Rank.NEUF, Suit.PIQUE)),
+         (2, C(Rank.AS, Suit.PIQUE)), (3, C(Rank.ROI, Suit.PIQUE))),
+        ((0, C(Rank.AS, Suit.CARREAU)), (1, C(Rank.ROI, Suit.CARREAU)),
+         (2, C(Rank.DAME, Suit.CARREAU)), (3, C(Rank.DIX, Suit.PIQUE))),
+    )
+    hands = {
+        0: (C(Rank.SEPT, Suit.PIQUE), C(Rank.AS, Suit.COEUR),
+            C(Rank.DIX, Suit.COEUR), C(Rank.HUIT, Suit.COEUR),
+            C(Rank.SEPT, Suit.COEUR)),
+        1: (C(Rank.HUIT, Suit.PIQUE), C(Rank.VALET, Suit.CARREAU),
+            C(Rank.DIX, Suit.CARREAU), C(Rank.NEUF, Suit.CARREAU),
+            C(Rank.HUIT, Suit.CARREAU)),
+        2: (C(Rank.SEPT, Suit.CARREAU), C(Rank.ROI, Suit.TREFLE),
+            C(Rank.DAME, Suit.TREFLE), C(Rank.VALET, Suit.TREFLE),
+            C(Rank.DIX, Suit.TREFLE)),
+        3: (C(Rank.DAME, Suit.PIQUE), C(Rank.NEUF, Suit.TREFLE),
+            C(Rank.HUIT, Suit.TREFLE), C(Rank.SEPT, Suit.TREFLE),
+            C(Rank.AS, Suit.TREFLE)),
+    }
+    if swap_hidden:
+        hands[1], hands[2] = hands[2], hands[1]
+    return QuizSnapshot(
+        viewer=viewer,
+        hands=hands,
+        tricks=tricks,
+        trick_winners=(0, 0, 3),
+        atout=Suit.PIQUE,
+        checkpoint=3,
+        donne_number=1,
+        belote_announcements=(
+            {"seat": 3, "suit": "PIQUE", "card_id": "ROI_PIQUE"},
+        ),
+    )
+
+
+class TrainingQuizModuleTests(unittest.TestCase):
+    def test_quiz_shape_is_public_valid_and_adapts_to_modes(self):
+        self.assertEqual([checkpoint_trick(n) for n in range(1, 11)],
+                         [3, 4, 5, 6, 7, 3, 4, 5, 6, 7])
+        for checkpoint in (3, 4, 5, 6, 7):
+            for atout in (Suit.PIQUE, ContractMode.SANS_ATOUT,
+                          ContractMode.TOUT_ATOUT):
+                with self.subTest(checkpoint=checkpoint, atout=atout):
+                    snapshot = training_quiz_snapshot(
+                        checkpoint, viewer=checkpoint % 4, atout=atout,
+                        donne_number=checkpoint)
+                    questions = build_quiz(snapshot)
+                    expected = 2 if checkpoint < 5 else 3
+                    self.assertEqual(len(questions), expected)
+                    self.assertEqual(
+                        [q.id for q in questions],
+                        [f"q{i}" for i in range(1, expected + 1)],
+                    )
+                    self.assertEqual(len({q.topic for q in questions}), expected)
+                    for question in questions:
+                        options_keys = [option.key for option in question.options]
+                        self.assertEqual(len(options_keys), len(set(options_keys)))
+                        self.assertGreaterEqual(len(options_keys), 3)
+                        self.assertIn(question.category, CATEGORY_LABELS)
+                        self.assertIn(question.correct_key, options_keys)
+                        self.assertIn(question.correct_key, question.accepted_keys)
+                        self.assertTrue(question.accepted_keys <= set(options_keys))
+                        self.assertTrue(question.prompt)
+                        self.assertTrue(question.explanation)
+                        self.assertEqual(
+                            question.correct_labels(),
+                            [o.label for o in question.options
+                             if o.key in question.accepted_keys],
+                        )
+                    if not isinstance(atout, Suit):
+                        self.assertFalse(any("atout" in q.prompt for q in questions))
+
+    def test_points_tolerance_and_spacing_follow_checkpoint(self):
+        for checkpoint, tolerance, mode in (
+            (3, 10, "tolerance"), (4, 5, "tolerance"),
+            (5, 5, "tolerance"), (6, 0, "exact"), (7, 0, "exact"),
+        ):
+            with self.subTest(checkpoint=checkpoint):
+                snapshot = training_quiz_snapshot(
+                    checkpoint, viewer=1, donne_number=2)
+                questions = build_quiz(snapshot)
+                points_question = next(q for q in questions
+                                       if q.topic == "points_our")
+                points = points_from_tricks(
+                    snapshot.tricks, snapshot.trick_winners, snapshot.atout)
+                expected = points[1]   # spectateur au siège 1 : équipe 1
+                self.assertEqual(points_question.mode, mode)
+                self.assertEqual(points_question.tolerance, tolerance)
+                self.assertEqual(points_question.correct_key, str(expected))
+                self.assertEqual(points_question.accepted_keys, {str(expected)})
+                if tolerance:
+                    self.assertIn(f"±{tolerance}", points_question.prompt)
+                else:
+                    self.assertIn("valeur exacte", points_question.prompt)
+                values = sorted(int(option.key)
+                                for option in points_question.options)
+                minimum_gap = 2 * tolerance if tolerance else 5
+                self.assertTrue(all(b - a >= minimum_gap
+                                    for a, b in zip(values, values[1:])))
+                for option in points_question.options:
+                    if abs(int(option.key) - expected) <= tolerance:
+                        self.assertTrue(points_question.is_correct(option.key))
+                    else:
+                        self.assertFalse(points_question.is_correct(option.key))
+        snapshot = training_quiz_snapshot(3, viewer=1, donne_number=2)
+        points = points_from_tricks(
+            snapshot.tricks, snapshot.trick_winners, snapshot.atout)
+        opponent = next(q for q in build_quiz(snapshot)
+                        if q.topic == "points_opponent")
+        self.assertEqual(opponent.correct_key, str(points[0]))
+
+    def test_deduction_from_public_voids_and_belote_chain(self):
+        snapshot = training_quiz_snapshot(5, viewer=0, donne_number=3)
+        voids = public_voids(snapshot.tricks)
+        self.assertEqual(voids[1], {Suit.TREFLE, Suit.COEUR})
+        self.assertEqual(voids[3], {Suit.TREFLE, Suit.CARREAU})
+        self.assertNotIn(Suit.TREFLE, voids[2])
+        questions = build_quiz(snapshot)
+        self.assertEqual([q.category for q in questions],
+                         ["count", "opinion", "best"])
+        location = questions[1]
+        self.assertEqual(location.mode, "deduction")
+        self.assertEqual(location.correct_key, "2")
+        self.assertEqual({o.key for o in location.options}, {"1", "2", "3"})
+        self.assertIn("A♣", location.prompt)
+        self.assertIn("dernière carte", location.prompt)
+        self.assertIn("déduction", location.explanation)
+
+        # Chaîne à une couleur : comptage des atouts, localisation, meilleure carte.
+        chain = build_quiz(training_quiz_snapshot(5, viewer=0, donne_number=1))
+        self.assertEqual([q.category for q in chain],
+                         ["count", "opinion", "best"])
+        self.assertIn(chain[0].topic, ("trumps_played", "trumps_remaining"))
+        self.assertEqual(chain[0].correct_key, "4")
+        self.assertEqual(chain[1].topic, "trump_location_ROI_PIQUE")
+        self.assertEqual(chain[1].correct_key, "3")  # roi de pique au siège 3
+        self.assertEqual(chain[2].correct_key, "ROI_PIQUE")
+        self.assertEqual(chain[2].mode, "exact")
+
+    def test_belote_localization_and_hidden_hands_do_not_leak_into_public_quiz(self):
+        first = build_quiz(belote_localization_snapshot())
+        location = first[1]
+        self.assertEqual(location.category, "opinion")
+        self.assertEqual(location.mode, "estimation")
+        # La dame de pique est localisée par la belote : le quiz demande le 8.
+        self.assertIn("8♠", location.prompt)
+        self.assertNotIn("D♠", location.prompt)
+        self.assertEqual(location.correct_key, "1")
+
+        swapped = build_quiz(belote_localization_snapshot(swap_hidden=True))
+        self.assertEqual(len(swapped), len(first))
+        for left, right in zip(first, swapped):
+            self.assertEqual(left.prompt, right.prompt)
+            self.assertEqual([(o.key, o.label) for o in left.options],
+                             [(o.key, o.label) for o in right.options])
+            self.assertEqual(left.topic, right.topic)
+        self.assertEqual(swapped[0].correct_key, first[0].correct_key)
+        # Seule la clé de la question de localisation suit la main cachée.
+        self.assertEqual(swapped[1].correct_key, "2")
+        self.assertNotEqual(swapped[1].explanation, first[1].explanation)
 
 
 if __name__ == "__main__":
