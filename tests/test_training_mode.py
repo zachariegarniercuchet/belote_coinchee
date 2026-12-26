@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from belote.bidding import BiddingState, Contract
+from belote.bidding import BidAction, BiddingState, Contract
 from belote.cards import Card, ContractMode, Rank, Suit
 from belote.dd import best_cards, card_values, is_available, lib_path
 from belote.trick import TrickState, legal_cards
@@ -109,6 +109,100 @@ class TrainingLobbyTests(unittest.TestCase):
             body_start = source[start:start + 400]
             self.assertIn("if (!state || !state.game_over) return;", body_start)
             self.assertIn("if (state.training_mode) return;", body_start)
+
+
+class TrainingReplayTests(unittest.TestCase):
+    def build_auto_session(self, target_score):
+        room = Room("REPLAY")
+        room.training_mode = True
+        room.take_seat(0, "sid-0", "Joueuse")
+        session = GameSession(room, target_score=target_score)
+        session.sleep = lambda *_: None
+        actions = [BidAction.enchere(80, Suit.PIQUE)] + [BidAction.passe()] * 3
+        for player in session.players.values():
+            player.choose_bid = lambda hand, bidding, legal: actions[len(bidding.history)]
+            player.choose_card = lambda hand, trick, legal: legal[0]
+        return session
+
+    @staticmethod
+    def wait_until(predicate, timeout=5):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.01)
+        return False
+
+    @staticmethod
+    def snapshot_hands(log):
+        return {p: list(cards) for p, cards in log.initial_hands.items()}
+
+    def test_replay_reuses_same_cards_and_dealer_without_doubling_the_score(self):
+        session = self.build_auto_session(target_score=1000)
+        thread = threading.Thread(target=session.run, daemon=True)
+        thread.start()
+        try:
+            self.assertTrue(self.wait_until(lambda: session.ctx.phase == "donne_end"))
+            first = session.game.donne_logs[-1]
+            first_hands = self.snapshot_hands(first)
+            first_number = session.ctx.donne_number
+            first_scores = dict(session.game.cumulative_scores)
+
+            # Seul un siège humain occupé peut demander le rejeu.
+            self.assertFalse(session.request_replay(1))
+            self.assertTrue(session.request_replay(0))
+            self.assertFalse(session.request_replay(0))
+
+            self.assertTrue(self.wait_until(
+                lambda: session.ctx.phase == "donne_end"
+                and session.ctx.donne_number > first_number))
+            replayed = session.game.donne_logs[-1]
+            self.assertEqual(self.snapshot_hands(replayed), first_hands)
+            self.assertEqual(replayed.dealer, first.dealer)
+            self.assertEqual(len(session.game.donne_logs), 1)
+            self.assertEqual(session.game.cumulative_scores, first_scores)
+            self.assertEqual(len(session._build_common()["completed_deals"]), 1)
+        finally:
+            session.stop()
+            thread.join(2)
+        self.assertFalse(thread.is_alive())
+
+    def test_replay_is_available_from_the_final_recap_in_training_mode(self):
+        session = self.build_auto_session(target_score=80)
+        thread = threading.Thread(target=session.run, daemon=True)
+        thread.start()
+        try:
+            self.assertTrue(self.wait_until(
+                lambda: session.ctx.phase == "game_end" and session.finished))
+            first = session.game.donne_logs[-1]
+            first_hands = self.snapshot_hands(first)
+            first_number = session.ctx.donne_number
+            first_scores = dict(session.game.cumulative_scores)
+
+            self.assertTrue(session.request_replay(0))
+            self.assertTrue(self.wait_until(
+                lambda: session.ctx.phase == "game_end" and session.finished
+                and session.ctx.donne_number > first_number))
+            self.assertEqual(self.snapshot_hands(session.game.donne_logs[-1]), first_hands)
+            self.assertEqual(session.game.donne_logs[-1].dealer, first.dealer)
+            self.assertEqual(len(session.game.donne_logs), 1)
+            self.assertEqual(session.game.cumulative_scores, first_scores)
+            common = session._build_common()
+            self.assertTrue(common["game_over"])
+            self.assertTrue(common["final_donne"])
+        finally:
+            session.stop()
+            thread.join(2)
+        self.assertFalse(thread.is_alive())
+
+    def test_replay_button_is_training_only_in_both_frontends(self):
+        root = Path(__file__).resolve().parents[1]
+        for path in (root / "app.js", root / "frontend-github-pages" / "app.js"):
+            source = path.read_text(encoding="utf-8")
+            self.assertIn("recapState.training_mode && Number.isInteger(recapState.your_seat)", source)
+            self.assertIn('id="btn-replay-deal"', source)
+            self.assertIn("Rejouer la manche", source)
+            self.assertIn('socket.emit("replay_deal"', source)
 
 
 class TrainingSolverLibraryTests(unittest.TestCase):

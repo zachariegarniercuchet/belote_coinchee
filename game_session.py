@@ -123,7 +123,13 @@ class NetworkGame(Game):
     def play_one_donne(self) -> DonneLog:
         if self.finished:
             raise ValueError("La partie est déjà terminée.")
-        log = self._play_network_donne(self.dealer)
+        replay = self.session._take_replay_deal()
+        if replay is not None:
+            dealer, fixed_hands = replay
+            self.dealer = dealer
+            log = self._play_network_donne(dealer, fixed_hands=fixed_hands)
+        else:
+            log = self._play_network_donne(self.dealer)
         self.donne_logs.append(log)
         if not log.annulee:
             for team, pts in log.result.final_scores.items():
@@ -143,7 +149,7 @@ class NetworkGame(Game):
         self.dealer = (self.dealer + 1) % 4
         return log
 
-    def _play_network_donne(self, dealer: int) -> DonneLog:
+    def _play_network_donne(self, dealer: int, fixed_hands=None) -> DonneLog:
         ctx = self.session.ctx
         rng = self.rng
         redealing = ctx.phase == "donne_annulee"
@@ -159,15 +165,21 @@ class NetworkGame(Game):
         self.session.arm_fallback_bots()
         self.session.notify_players("notify_donne_start")
 
-        deck = cut_deck(new_shuffled_deck(rng), rng)
-        # Distribution en commençant par le voisin de droite du donneur,
-        # dans le sens anti-horaire (index croissant, modulo).
-        starting_player = (dealer + 1) % 4
-        hands = deal(deck, starting_player)
+        if fixed_hands is not None:
+            # Rejeu d'une manche en mode entraînement : mêmes cartes, même donneur.
+            hands = {p: list(cards) for p, cards in fixed_hands.items()}
+        else:
+            deck = cut_deck(new_shuffled_deck(rng), rng)
+            # Distribution en commençant par le voisin de droite du donneur,
+            # dans le sens anti-horaire (index croissant, modulo).
+            starting_player = (dealer + 1) % 4
+            hands = deal(deck, starting_player)
         initial_hands = {p: list(h) for p, h in hands.items()}
 
         ctx.dealer = dealer
-        ctx.donne_number = len(self.donne_logs) + 1
+        # Numéro monotone, même lorsqu'une manche rejouée remplace la précédente
+        # dans l'historique de la partie.
+        ctx.donne_number = max(ctx.donne_number, len(self.donne_logs)) + 1
         ctx.hands = {p: list(h) for p, h in hands.items()}
         ctx.hand_suit_orders = {p: [] for p in PLAYER_SEATS}
         ctx.phase = "dealing" if redealing else "bidding"
@@ -387,6 +399,11 @@ class GameSession:
         self._recap_closed = threading.Event()
         self._recap_pending_seats = set()
         self._recap_accepting = False
+        # Mode entraînement : rejouer la manche avec les mêmes cartes.
+        self._at_recap = False
+        self._replay_requested = False
+        self._replay_deal = None
+        self._final_broadcasted = False
         # Toute diffusion est sérialisée et numérotée : même si un gestionnaire
         # Socket.IO (reconnexion, dernier « Prêt »…) et le thread de jeu
         # diffusent en même temps, le client peut ignorer un état plus ancien
@@ -468,15 +485,26 @@ class GameSession:
 
     def run(self):
         try:
-            while not self.game.finished and not self._stop:
+            while not self._stop:
+                if self._replay_requested:
+                    self._apply_replay()
+                if self.game.finished:
+                    break
                 log = self.game.play_one_donne()
                 if self._stop:
                     break
-                if log.result is not None and not self.game.finished:
-                    # Seules les donnes intermédiaires attendent « continuer ».
-                    # Le récapitulatif final reste affiché jusqu'au retour au salon.
-                    self._wait_for_recap()
-                    self._recap_closed.clear()
+                if log.result is None:
+                    continue
+                if self.game.finished:
+                    # Récapitulatif final : en entraînement, il reste ouvert
+                    # pour permettre de rejouer la manche ou de retourner au salon.
+                    if (self.training_mode and self._has_human_seat()
+                            and self._wait_for_training_final()):
+                        continue
+                    break
+                # Seules les donnes intermédiaires attendent « continuer ».
+                self._wait_for_recap()
+                self._recap_closed.clear()
         except Exception as exc:  # ne doit jamais planter le thread silencieusement
             self.ctx.phase = "error"
             self.ctx.error_message = str(exc)
@@ -486,13 +514,100 @@ class GameSession:
             self.finished = self.game.finished
             self.winner_team = self.game.winner_team
             if self.finished:
-                self.ctx.phase = "game_end"
-                self.broadcast()
+                if not self._final_broadcasted:
+                    self.ctx.phase = "game_end"
+                    self.broadcast()
+                    self._final_broadcasted = True
                 offer_declaration(self)  # temporaire : voir declaration.py
 
     def stop(self):
         self._stop = True
         self._recap_closed.set()
+
+    # --- Mode entraînement : rejouer la manche ----------------------------
+
+    def _has_human_seat(self) -> bool:
+        with self.room.lock:
+            return any(self.room.seats[seat].occupied for seat in PLAYER_SEATS)
+
+    def _wait_for_training_final(self) -> bool:
+        """Attend « Rejouer la manche » ou « Retour au salon » sur le bilan final.
+
+        Retourne True si le thread de jeu doit enchaîner sur le rejeu.
+        """
+        with self._lock:
+            self.finished = True
+            self.winner_team = self.game.winner_team
+            self._at_recap = True
+            self._recap_accepting = False
+            self._recap_pending_seats.clear()
+            self._replay_requested = False
+            self._recap_closed.clear()
+        self.ctx.phase = "game_end"
+        self.broadcast()
+        self._final_broadcasted = True
+        self._recap_closed.wait()
+        with self._lock:
+            self._at_recap = False
+            return bool(self._replay_requested and not self._stop)
+
+    def request_replay(self, seat) -> bool:
+        """Demande, en entraînement, de rejouer la dernière manche à l'identique."""
+        if not self.training_mode or seat not in PLAYER_SEATS:
+            return False
+        with self.room.lock:
+            if not self.room.seats[seat].occupied:
+                return False
+        with self._lock:
+            if self._stop or not self._at_recap or not self.game.donne_logs:
+                return False
+            phase = self.ctx.phase
+            # À la fin de la partie, attendre d'être réellement sur le bilan
+            # final (game_end) plutôt que sur l'état donne_end transitoire que
+            # le thread de jeu remplace aussitôt par _wait_for_training_final.
+            if phase == "donne_end":
+                if self.game.finished:
+                    return False
+            elif phase != "game_end":
+                return False
+            if self.game.donne_logs[-1].result is None:
+                return False
+            self._replay_requested = True
+            self._at_recap = False
+            self._recap_accepting = False
+            self._recap_pending_seats.clear()
+            self._recap_closed.set()
+        return True
+
+    def _apply_replay(self):
+        """Annule le score et la trace de la dernière manche avant de la rejouer."""
+        with self._lock:
+            if not self.game.donne_logs:
+                self._replay_requested = False
+                return
+            last = self.game.donne_logs.pop()
+            if last.result is not None:
+                for team, pts in last.result.final_scores.items():
+                    self.game.cumulative_scores[team] -= pts
+            if self._export_deals:
+                self._export_deals.pop()
+            self.game.finished = False
+            self.game.winner_team = None
+            self.finished = False
+            self.winner_team = None
+            self._final_broadcasted = False
+            self._replay_deal = (
+                last.dealer,
+                {p: list(cards) for p, cards in last.initial_hands.items()},
+            )
+            self._replay_requested = False
+        self._invalidate_training_hint()
+
+    def _take_replay_deal(self):
+        with self._lock:
+            deal = self._replay_deal
+            self._replay_deal = None
+            return deal
 
     def accepts_takeovers(self) -> bool:
         """Vrai uniquement entre deux donnes : une donne en cours ne s'interrompt pas."""
@@ -525,6 +640,7 @@ class GameSession:
         with self._lock:
             self._recap_pending_seats.clear()
             self._recap_accepting = False
+            self._at_recap = False
 
     def prepare_recap(self):
         with self.room.lock:
@@ -538,6 +654,8 @@ class GameSession:
         with self._lock:
             self._recap_pending_seats = pending
             self._recap_accepting = bool(pending)
+            self._at_recap = bool(pending)
+            self._recap_closed.clear()
             if not pending:
                 self._recap_closed.set()
 
@@ -565,6 +683,7 @@ class GameSession:
                 # complet de la donne suivante. Ne jamais rediffuser ici un
                 # état donne_end (main vide) qui pourrait arriver après elle.
                 self._recap_accepting = False
+                self._at_recap = False
                 self._recap_closed.set()
         if not all_ready:
             # Prévenir les autres joueurs du changement d'état de ce siège.

@@ -664,12 +664,28 @@ def on_dismiss_recap(data):
         room.game_session.dismiss_recap(seat)
 
 
+@socketio.on("replay_deal")
+def on_replay_deal(data):
+    """En mode entraînement, rejoue la dernière manche avec les mêmes cartes."""
+    room = rooms.get((data or {}).get("code"))
+    if not room or not room.game_session:
+        return
+    session = room.game_session
+    if (data or {}).get("game_id") not in (None, session.game_id):
+        return
+    seat = room.seat_of_sid(request.sid)
+    if seat in PLAYER_SEATS:
+        room.touch()
+        session.request_replay(seat)
+
+
 @socketio.on("new_game")
 def on_new_game(data):
     room = rooms.get((data or {}).get("code"))
     if not room:
         return
     if room.game_session and room.game_session.finished:
+        room.game_session.stop()
         room.game_session = None
     _emit_lobby_update(room)
 

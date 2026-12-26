@@ -1943,6 +1943,12 @@
     event.stopPropagation();
     socket.emit("dismiss_recap", { code: roomCode });
   });
+  document.getElementById("donne-recap").addEventListener("click", event => {
+    const button = event.target.closest("#btn-replay-deal");
+    if (!button || !recapState) return;
+    event.stopPropagation();
+    socket.emit("replay_deal", { code: roomCode, game_id: recapState.game_id });
+  });
   document.addEventListener("keydown", event => {
     if (!handReviewState) return;
     if (event.key === "Escape") {
@@ -2060,7 +2066,7 @@
 
     const finalRecap = isFinalRecap(recapState);
     overlay.classList.toggle("recap-final", finalRecap);
-    const showRecap = recapState && (finalRecap || state.phase === "donne_end");
+    const showRecap = recapState && (state.phase === "donne_end" || state.phase === "game_end");
     if (showRecap) {
       const r = recapState.last_donne_result;
       const c = recapState.contract;
@@ -2121,6 +2127,9 @@
         '<div class="score-caption">Total</div>' +
         (recapState.completed_deals?.length
           ? '<div class="recap-actions"><button id="btn-hand-review" class="btn btn-secondary" type="button">Voir les mains</button></div>'
+          : "") +
+        (recapState.training_mode && Number.isInteger(recapState.your_seat)
+          ? '<div class="recap-actions"><button id="btn-replay-deal" class="btn btn-secondary" type="button" title="Rejouer la même donne avec les mêmes cartes et le même donneur">Rejouer la manche</button></div>'
           : "") +
         (finalRecap
           ? '<p class="recap-hint">Touchez les points pour voir le détail de la dernière donne.</p>' +
