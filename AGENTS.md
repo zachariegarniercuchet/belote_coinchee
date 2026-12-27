@@ -865,32 +865,41 @@ alors la session). Hors entraînement, rien ne change et le bouton n'apparaît
 pas.
 
 En mode entraînement toujours, un QCM privé (`belote/training_quiz.py`) est
-proposé après un pli, du pli 3 au pli 7 : `checkpoint_trick(donne_number)`
-vaut `3 + ((donne_number - 1) % 5)`, donc un seul palier par donne. Après le
-ramassage du pli, `NetworkGame._play_network_donne` appelle
-`run_training_quiz_checkpoint` (jamais après un tablage, ni au dernier pli) :
-la phase reste `"trick"` sans siège en attente ni échéance de temps, et le fil
-attend que chaque siège humain ait terminé son quiz (`_quiz_done`). Chaque
-siège reçoit 2 questions aux plis 3–4 et 3 questions aux plis 5–7, choisies
-par thèmes tournants selon la donne (repli SA/TA) : `count` (atouts ou couleur
-joués/restants), `points` (points des plis déjà joués uniquement, hors belote
-et dix de der ; tolérance ±10 au pli 3, ±5 aux plis 4–5, exacte aux plis 6–7,
-options espacées pour qu'une seule soit acceptée), `best` (meilleure carte
-restante à l'atout ou dans une couleur) et `opinion` (détenteur probable d'une
-carte ou du dernier atout, `deduction` si les vides publics ne laissent qu'un
-siège possible, sinon `estimation`). Les énoncés et options ne dépendent que
-des faits publics et ne varient pas avec les mains cachées ; seules la clé
-correcte et l'explication suivent le détenteur réel. Les cartes localisées par
-belote ne sont pas des cibles. Le payload `training_quiz` n'existe que dans
-`_build_for_player` (`GameSession._quiz`), jamais dans `_build_common`, le
-plateau ni les spectateurs ; en phase `question`, il n'expose ni clé correcte
-ni explication. Événements Socket.IO : `training_quiz_answer`,
-`training_quiz_skip` (marque la question courante et les suivantes passées,
-puis affiche le bilan) et `training_quiz_next` (question → correction →
-question/bilan → reprise). La correction et le bilan (`items`, `score`)
-révèlent les bonnes réponses uniquement dans l'état privé du siège. Le bouton
-`?` d'indice est invalidé pendant la pause. `stop()` réveille `_quiz_done`
-pour ne pas laisser de fil orphelin.
+proposé après le ramassage de chacun des plis 3 à 7 (`is_quiz_checkpoint`), pas
+un seul palier par donne. `NetworkGame._play_network_donne` appelle
+`run_training_quiz_checkpoint` pour chaque pli concerné (jamais après un
+tablage, ni au dernier pli) : la phase reste `"trick"` sans siège en attente ni
+échéance de temps, et le fil attend que chaque siège humain ait terminé le lot
+courant (`_quiz_done`). Chaque siège reçoit une question par pli, ou deux
+seulement si la seconde est liée à la première (`_linked_follow_up` : même
+atout, même couleur ou points de notre équipe/adverse, quand
+`(donne_number + pli) % 3 == 0`). Les thèmes tournants selon la donne et le pli
+(repli SA/TA) sont : `count` (atouts ou couleur joués/restants), `points`
+(points des plis déjà joués uniquement, hors belote et dix de der ; tolérance
+±10 au pli 3, ±5 aux plis 4–5, exacte aux plis 6–7, options espacées pour
+qu'une seule soit acceptée), `best` (meilleure carte restante à l'atout ou dans
+une couleur) et `deduction` (détenteur d'une carte ou du dernier atout désigné
+par un seul siège possible d'après les vides publics). Les questions incertaines
+« À ton avis » (`opinion`/`estimation`) sont volontairement différées ; les
+cartes localisées par belote ne sont pas des cibles. Les énoncés et options ne
+dépendent que des faits publics et ne varient pas avec les mains cachées ;
+seules la clé correcte et l'explication suivent le détenteur réel. Aucune
+correction n'est envoyée pendant le jeu : `submit_quiz_answer` et `skip_quiz`
+enregistrent la réponse ou le passage dans `_quiz_history[seat]` et passent à
+la question suivante ou reprennent la partie. Le payload `training_quiz`
+n'existe que dans `_build_for_player` (`GameSession._quiz`), jamais dans
+`_build_common`, le plateau ni les spectateurs ; il ne contient que la question
+publique (`quiz_id`, `stage="question"`, `index`, `total`, `deal_number`,
+`trick`, `question`), sans clé correcte ni explication. Événements Socket.IO :
+`training_quiz_answer` et `training_quiz_skip` seulement (`training_quiz_next`
+et `advance_quiz` ont été retirés). À la fin de la partie uniquement
+(`phase == "game_end"`, siège humain `NetworkPlayer`, historique non vide), le
+payload privé `training_quiz_recap` contient `items` (avec `deal_number`,
+`trick`, `correct_answer`, `explanation`) et `score`. Le client affiche
+**Bilan du quiz** (`#btn-quiz-recap`) qui ouvre la fenêtre du quiz avec
+`#training-quiz-close` et Échap. Rejouer une manche retire ses entrées de
+`_quiz_history`. Le bouton `?` d'indice est invalidé pendant la pause.
+`stop()` réveille `_quiz_done` pour ne pas laisser de fil orphelin.
 
 Les salons et parties sont stockés en mémoire : un redémarrage perd leur
 état ; l'architecture actuelle suppose un seul processus serveur. Variables

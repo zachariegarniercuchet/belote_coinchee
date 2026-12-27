@@ -221,20 +221,22 @@ final) propose aussi **Rejouer la manche** : la dernière donne est annulée
 cartes et le même donneur. Le bouton n'apparaît que pour les joueurs humains
 et n'existe pas hors mode entraînement.
 
-Après un pli, du pli 3 au pli 7 (un seul palier par donne, qui tourne de 3 à
-7 selon le numéro de donne), chaque joueur humain répond à un petit QCM privé
-qui met la partie en pause sans décompte de temps : comptage des atouts ou
-d'une couleur, points des plis déjà joués (exact puis ±5 ou ±10 selon le pli),
-meilleure carte restante (atout ou couleur demandée) et questions « À ton
-avis » sur la localisation d'une carte ou du dernier atout, avec réponse
-déduite ou estimée. Les questions s'enchaînent parfois (nombre d'atouts
-restants, puis détenteur probable, puis meilleure carte). Le bouton **Passer**
-abandonne les questions restantes et affiche le bilan ; chaque réponse est
-corrigée avec la bonne réponse et une explication. Les énoncés ne dépendent
-que des faits publics (plis joués, belotes annoncées) ; la solution et le
-bilan restent dans l'état privé du siège, jamais dans l'état public, le
-plateau ou les spectateurs. Reprise de la partie une fois tous les humains
-revenus au jeu.
+Après le ramassage de chacun des plis 3 à 7, chaque joueur humain répond à un
+petit QCM privé qui met la partie en pause sans décompte de temps : comptage
+des atouts ou d'une couleur, points des plis déjà joués (±10 au pli 3, ±5 aux
+plis 4–5, exacts aux plis 6–7), meilleure carte restante (atout ou couleur
+demandée) et déductions certaines sur le détenteur d'une carte ou du dernier
+atout à partir des vides publics. Une seule question est posée par défaut ;
+une seconde n'est ajoutée que si elle prolonge directement la première (même
+atout, même couleur ou mêmes points). Les questions incertaines « À ton avis »
+sont mises de côté pour l'instant. Le bouton **Passer** passe la question sans
+afficher de correction. Les énoncés ne dépendent que des faits publics (plis
+joués, belotes annoncées) ; la bonne réponse, l'explication et le bilan cumulé
+ne sont jamais révélés pendant le jeu. Ils restent dans l'état privé du siège,
+jamais dans l'état public, le plateau ou les spectateurs, et le bilan n'est
+consultable qu'à la fin de la partie avec **Bilan du quiz** (bouton de fermeture
+ou Échap). Rejouer une manche retire aussi ses questions du bilan. Reprise de
+la partie une fois tous les humains revenus au jeu.
 
 Si l'environnement `.venv` a déjà été préparé, double-cliquer sur
 **`start-server.cmd`**, ou lancer cette commande PowerShell depuis la racine :
