@@ -31,7 +31,8 @@ from belote.game import DonneLog, Game
 from belote.player import Player
 from belote.scoring import (compute_donne_score, find_belotes, belote_points_by_team,
                             BELOTE_BONUS, DIX_DE_DER_CAPOT, DIX_DE_DER_NORMAL)
-from belote.training_quiz import CATEGORY_LABELS, QuizSnapshot, build_quiz, checkpoint_trick
+from belote.training_quiz import (CATEGORY_LABELS, QuizSnapshot, build_quiz,
+                                  is_quiz_checkpoint)
 from belote.trick import TrickState, team_of
 
 from extensions import socketio
@@ -357,10 +358,11 @@ class NetworkGame(Game):
                                (LAST_TRICK_EXTRA_PAUSE if last_trick else 0))
 
             # Quiz d'entraînement : pause entre deux plis, après le ramassage
-            # du pli et avant le suivant. Aucun temps de joueur ne court ici.
+            # du pli et avant le suivant, à partir du 3e pli. Aucun temps de
+            # joueur ne court ici.
             if (self.session.training_mode and not last_trick
                     and not self.session._stop
-                    and len(log.tricks) == self.session.training_quiz_checkpoint()):
+                    and self.session.is_training_quiz_checkpoint(len(log.tricks))):
                 self.session.run_training_quiz_checkpoint(hands, log, contract)
 
             leader = winner
@@ -425,10 +427,14 @@ class GameSession:
         self._hint_generation = 0
         self._hint_status = "none"
         self._hint_cards: list[str] = []
-        # Quiz QCM du mode entraînement : état privé par siège, généré une
-        # fois par donne après un pli choisi entre 3 et 7.
+        # Quiz QCM du mode entraînement : état privé par siège à chaque pli
+        # à partir du 3e. Les réponses restent confidentielles et ne sont
+        # dévoilées qu'au bilan de fin de partie (_quiz_history).
         self._quiz: dict | None = None
         self._quiz_done = threading.Event()
+        self._quiz_history: dict[int, list[dict]] = {
+            seat: [] for seat in PLAYER_SEATS
+        }
 
         # Réglages figés au démarrage : échiquier de temps (secondes, 0 =
         # illimité) et choix de bots — priorité à l'argument explicite, sinon
@@ -598,7 +604,14 @@ class GameSession:
             if not self.game.donne_logs:
                 self._replay_requested = False
                 return
+            last_donne_number = self.ctx.donne_number
             last = self.game.donne_logs.pop()
+            # Les questions de la manche annulée disparaissent aussi du bilan.
+            for seat, entries in self._quiz_history.items():
+                self._quiz_history[seat] = [
+                    entry for entry in entries
+                    if entry.get("deal_number") != last_donne_number
+                ]
             if last.result is not None:
                 for team, pts in last.result.final_scores.items():
                     self.game.cumulative_scores[team] -= pts
@@ -859,9 +872,9 @@ class GameSession:
 
     # --- Mode entraînement : quiz QCM ---------------------------------------
 
-    def training_quiz_checkpoint(self) -> int:
-        """Pli (3 à 7) après lequel le quiz est proposé pour la donne en cours."""
-        return checkpoint_trick(self.ctx.donne_number)
+    def is_training_quiz_checkpoint(self, tricks_played: int) -> bool:
+        """Vrai après chacun des plis 3 à 7 (une question par pli au minimum)."""
+        return is_quiz_checkpoint(tricks_played)
 
     def _quiz_human_seats(self) -> list[int]:
         return [seat for seat in PLAYER_SEATS
@@ -877,6 +890,26 @@ class GameSession:
             "prompt": question.prompt,
             "options": [{"key": option.key, "label": option.label}
                         for option in question.options],
+        }
+
+    @staticmethod
+    def _quiz_summary_item(question, record) -> dict:
+        option_key = record.get("option_key")
+        skipped = bool(record.get("skipped"))
+        is_correct = bool(record.get("correct"))
+        return {
+            "id": question.id,
+            "category": question.category,
+            "category_label": CATEGORY_LABELS.get(
+                question.category, question.category),
+            "prompt": question.prompt,
+            "your_answer": (
+                question.option_label(option_key) if option_key else None
+            ),
+            "skipped": skipped,
+            "correct": is_correct,
+            "correct_answer": " / ".join(question.correct_labels()),
+            "explanation": question.explanation,
         }
 
     def run_training_quiz_checkpoint(self, hands, log, contract):
@@ -911,10 +944,10 @@ class GameSession:
             quiz_seats[seat] = {
                 "questions": questions,
                 "index": 0,
-                "stage": "question",
-                "selected_key": None,
                 "records": [None] * len(questions),
                 "finished": False,
+                "donne_number": self.ctx.donne_number,
+                "trick": checkpoint,
             }
         if not quiz_seats:
             return
@@ -942,7 +975,7 @@ class GameSession:
             self._quiz = None
 
     def _training_quiz_payload(self, seat: int):
-        """Quiz privé du siège : jamais la solution avant la réponse."""
+        """Question privée du siège, sans jamais révéler la bonne réponse."""
         with self._lock:
             quiz = self._quiz
             if not quiz:
@@ -953,80 +986,36 @@ class GameSession:
             quiz_id = quiz["id"]
             questions = state["questions"]
             index = state["index"]
-            stage = state["stage"]
-            selected_key = state["selected_key"]
-            records = list(state["records"])
-        total = len(questions)
-        payload = {
+            question = questions[index]
+            total = len(questions)
+            deal_number = state["donne_number"]
+            trick = state["trick"]
+        return {
             "quiz_id": quiz_id,
-            "stage": stage,
+            "stage": "question",
             "index": min(index + 1, total),
             "total": total,
+            "deal_number": deal_number,
+            "trick": trick,
+            "question": self._public_quiz_question(question),
         }
-        if stage == "question":
-            payload["question"] = self._public_quiz_question(questions[index])
-            return payload
-        if stage == "feedback":
-            question = questions[index]
-            record = records[index] or {}
-            data = self._public_quiz_question(question)
-            data.update({
-                "selected_key": selected_key,
-                "selected_label": (
-                    question.option_label(selected_key) if selected_key else ""
-                ),
-                "is_correct": bool(record.get("correct")),
-                "accepted_keys": [
-                    option.key for option in question.options
-                    if option.key in question.accepted_keys
-                ],
-                "correct_key": question.correct_key,
-                "correct_labels": question.correct_labels(),
-                "explanation": question.explanation,
-                "mode": question.mode,
-                "tolerance": question.tolerance,
-            })
-            payload["question"] = data
-            return payload
-        if stage == "summary":
-            items = []
-            correct_count = answered_count = skipped_count = 0
-            for question, record in zip(questions, records):
-                record = record or {}
-                skipped = bool(record.get("skipped"))
-                is_correct = bool(record.get("correct"))
-                if skipped:
-                    skipped_count += 1
-                else:
-                    answered_count += 1
-                    if is_correct:
-                        correct_count += 1
-                option_key = record.get("option_key")
-                items.append({
-                    "id": question.id,
-                    "category": question.category,
-                    "category_label": CATEGORY_LABELS.get(
-                        question.category, question.category),
-                    "prompt": question.prompt,
-                    "your_answer": (
-                        question.option_label(option_key) if option_key else None
-                    ),
-                    "skipped": skipped,
-                    "correct": is_correct,
-                    "correct_answer": " / ".join(question.correct_labels()),
-                    "explanation": question.explanation,
-                })
-            payload["summary"] = {
-                "items": items,
-                "score": {
-                    "correct": correct_count,
-                    "answered": answered_count,
-                    "skipped": skipped_count,
-                    "total": total,
-                },
-            }
-            return payload
-        return None
+
+    def _record_quiz_result_locked(self, seat, quiz, state, question, record):
+        """Enregistre une réponse ou un passage et passe à la suite sans corriger."""
+        index = state["index"]
+        state["records"][index] = record
+        entry = self._quiz_summary_item(question, record)
+        entry["deal_number"] = state["donne_number"]
+        entry["trick"] = state["trick"]
+        self._quiz_history.setdefault(seat, []).append(entry)
+        if index + 1 < len(state["questions"]):
+            state["index"] = index + 1
+            return
+        state["finished"] = True
+        quiz["remaining"].discard(seat)
+        if not quiz["remaining"]:
+            self._quiz = None
+            self._quiz_done.set()
 
     def submit_quiz_answer(self, seat, quiz_id, question_id, option_key) -> bool:
         with self._lock:
@@ -1034,47 +1023,23 @@ class GameSession:
             if not quiz or quiz["id"] != quiz_id:
                 return False
             state = quiz["seats"].get(seat)
-            if (state is None or state["finished"]
-                    or state["stage"] != "question"):
+            if state is None or state["finished"]:
                 return False
             question = state["questions"][state["index"]]
             if question.id != question_id:
                 return False
             if option_key not in {option.key for option in question.options}:
                 return False
-            state["records"][state["index"]] = {
+            self._record_quiz_result_locked(seat, quiz, state, question, {
                 "option_key": option_key,
                 "correct": question.is_correct(option_key),
                 "skipped": False,
-            }
-            state["selected_key"] = option_key
-            state["stage"] = "feedback"
+            })
         self.broadcast()
         return True
 
     def skip_quiz(self, seat, quiz_id) -> bool:
-        """Passer termine le quiz et affiche le bilan avec toutes les réponses."""
-        with self._lock:
-            quiz = self._quiz
-            if not quiz or quiz["id"] != quiz_id:
-                return False
-            state = quiz["seats"].get(seat)
-            if (state is None or state["finished"]
-                    or state["stage"] != "question"):
-                return False
-            for index in range(state["index"], len(state["questions"])):
-                if state["records"][index] is None:
-                    state["records"][index] = {
-                        "option_key": None,
-                        "correct": False,
-                        "skipped": True,
-                    }
-            state["selected_key"] = None
-            state["stage"] = "summary"
-        self.broadcast()
-        return True
-
-    def advance_quiz(self, seat, quiz_id) -> bool:
+        """Passe la question courante sans afficher la réponse ; le jeu continue."""
         with self._lock:
             quiz = self._quiz
             if not quiz or quiz["id"] != quiz_id:
@@ -1082,23 +1047,43 @@ class GameSession:
             state = quiz["seats"].get(seat)
             if state is None or state["finished"]:
                 return False
-            if state["stage"] == "feedback":
-                if state["index"] + 1 < len(state["questions"]):
-                    state["index"] += 1
-                    state["selected_key"] = None
-                    state["stage"] = "question"
-                else:
-                    state["stage"] = "summary"
-            elif state["stage"] == "summary":
-                state["finished"] = True
-                quiz["remaining"].discard(seat)
-                if not quiz["remaining"]:
-                    self._quiz = None
-                    self._quiz_done.set()
-            else:
-                return False
+            question = state["questions"][state["index"]]
+            self._record_quiz_result_locked(seat, quiz, state, question, {
+                "option_key": None,
+                "correct": False,
+                "skipped": True,
+            })
         self.broadcast()
         return True
+
+    def _training_quiz_recap_payload(self, seat: int):
+        """Bilan cumulé du quiz, révélé uniquement à la fin de la partie."""
+        if not self.training_mode or self.ctx.phase != "game_end":
+            return None
+        if not isinstance(self.players.get(seat), NetworkPlayer):
+            return None
+        with self._lock:
+            history = [dict(entry) for entry in self._quiz_history.get(seat, [])]
+        if not history:
+            return None
+        correct_count = answered_count = skipped_count = 0
+        for entry in history:
+            if entry.get("skipped"):
+                skipped_count += 1
+            else:
+                answered_count += 1
+                if entry.get("correct"):
+                    correct_count += 1
+        return {
+            "items": history,
+            "score": {
+                "correct": correct_count,
+                "answered": answered_count,
+                "skipped": skipped_count,
+                "total": len(history),
+            },
+            "total": len(history),
+        }
 
     def arm_fallback_bots(self):
         """Prépare, pour chaque siège humain, le bot de secours du temps par coup.
@@ -1530,6 +1515,9 @@ class GameSession:
         quiz = self._training_quiz_payload(seat)
         if quiz is not None:
             payload["training_quiz"] = quiz
+        quiz_recap = self._training_quiz_recap_payload(seat)
+        if quiz_recap is not None:
+            payload["training_quiz_recap"] = quiz_recap
         return payload
 
     def broadcast(self):

@@ -699,7 +699,7 @@ def on_training_quiz_answer(data):
 
 @socketio.on("training_quiz_skip")
 def on_training_quiz_skip(data):
-    """Passe le quiz courant : le bilan avec les bonnes réponses s'affiche."""
+    """Passe la question courante sans dévoiler la bonne réponse."""
     data = data or {}
     room = rooms.get(data.get("code"))
     if not room or not room.game_session:
@@ -711,22 +711,6 @@ def on_training_quiz_skip(data):
     if seat in PLAYER_SEATS:
         room.touch()
         session.skip_quiz(seat, data.get("quiz_id"))
-
-
-@socketio.on("training_quiz_next")
-def on_training_quiz_next(data):
-    """Question suivante, bilan, puis reprise de la partie."""
-    data = data or {}
-    room = rooms.get(data.get("code"))
-    if not room or not room.game_session:
-        return
-    session = room.game_session
-    if data.get("game_id") not in (None, session.game_id):
-        return
-    seat = room.seat_of_sid(request.sid)
-    if seat in PLAYER_SEATS:
-        room.touch()
-        session.advance_quiz(seat, data.get("quiz_id"))
 
 
 @socketio.on("new_game")

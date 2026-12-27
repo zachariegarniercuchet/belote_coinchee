@@ -2,9 +2,11 @@
 
 Le module est volontairement pur (aucune dépendance Flask, réseau ou DOM) :
 il reçoit un instantané de la position après un pli et produit, pour un siège
-donné, une petite suite de questions à choix multiples. Les mains des autres
-joueurs ne servent qu'à connaître la réponse réelle des questions de
+donné, une question à choix multiples, ou deux questions liées. Les mains des
+autres joueurs ne servent qu'à connaître la réponse réelle des questions de
 localisation ; ni les énoncés ni les options ne dépendent d'une carte cachée.
+Les questions dont la réponse n'est pas certaine (« À ton avis ») sont
+volontairement différées : seules les déductions publiques sont proposées.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ CATEGORY_LABELS = {
     "count": "Comptage",
     "points": "Points",
     "best": "Meilleure carte",
-    "opinion": "À ton avis",
+    "deduction": "Déduction",
 }
 
 _FULL_DECK = tuple(full_deck())
@@ -42,7 +44,7 @@ class QuizQuestion:
     correct_key: str
     accepted_keys: frozenset[str]
     explanation: str
-    mode: str = "exact"        # exact | tolerance | deduction | estimation
+    mode: str = "exact"        # exact | tolerance | deduction
     tolerance: int = 0
 
     def option_label(self, key: str) -> str:
@@ -83,10 +85,9 @@ class _Context:
     used: set[str]
 
 
-def checkpoint_trick(donne_number: int) -> int:
-    """Pli après lequel le quiz d'une donne est proposé (3 à 7)."""
-    number = max(1, int(donne_number or 1))
-    return QUIZ_CHECKPOINTS[(number - 1) % len(QUIZ_CHECKPOINTS)]
+def is_quiz_checkpoint(tricks_played: int) -> bool:
+    """Vrai après chacun des plis 3 à 7 : une question (ou une paire liée) par pli."""
+    return tricks_played in QUIZ_CHECKPOINTS
 
 
 def public_voids(tricks) -> dict[int, set[Suit]]:
@@ -256,18 +257,17 @@ def _holder_of(card: Card, hands: dict[int, tuple[Card, ...]]) -> int | None:
     return None
 
 
-def _q_trumps_count(ctx: _Context) -> QuizQuestion | None:
+def _trumps_count_question(ctx: _Context, ask_remaining: bool) -> QuizQuestion | None:
     snapshot = ctx.snapshot
     atout = snapshot.atout
     if not isinstance(atout, Suit):
         return None
+    topic = "trumps_remaining" if ask_remaining else "trumps_played"
+    if topic in ctx.used:
+        return None
     remaining_trumps = [card for card in ctx.remaining if card.suit == atout]
     played_trumps = [card for card in ctx.played if card.suit == atout]
-    ask_remaining = (snapshot.donne_number + snapshot.checkpoint) % 2 == 0
     if ask_remaining:
-        topic = "trumps_remaining"
-        if topic in ctx.used:
-            return None
         value = len(remaining_trumps)
         prompt = "Combien d'atouts restent-ils à jouer ?"
         explanation = (
@@ -276,9 +276,6 @@ def _q_trumps_count(ctx: _Context) -> QuizQuestion | None:
             f"{'s' if len(played_trumps) > 1 else ''} ; il en reste {value}."
         )
     else:
-        topic = "trumps_played"
-        if topic in ctx.used:
-            return None
         value = len(played_trumps)
         prompt = "Combien d'atouts ont déjà été joués ?"
         explanation = (
@@ -290,6 +287,12 @@ def _q_trumps_count(ctx: _Context) -> QuizQuestion | None:
     return _make_question(
         "count", topic, prompt, options, str(value), {str(value)}, explanation,
     )
+
+
+def _q_trumps_count(ctx: _Context) -> QuizQuestion | None:
+    snapshot = ctx.snapshot
+    ask_remaining = max(1, snapshot.donne_number) % 2 == 0
+    return _trumps_count_question(ctx, ask_remaining)
 
 
 def _suit_count_choice(ctx: _Context):
@@ -326,11 +329,12 @@ def _suit_count_choice(ctx: _Context):
     return None
 
 
-def _q_suit_count(ctx: _Context) -> QuizQuestion | None:
-    choice = _suit_count_choice(ctx)
-    if choice is None:
+def _suit_count_question(ctx: _Context, suit: Suit,
+                         ask_remaining: bool) -> QuizQuestion | None:
+    topic = f"suit_{'remaining' if ask_remaining else 'played'}_{suit.name}"
+    if topic in ctx.used:
         return None
-    suit, played_n, ask_remaining, topic = choice
+    played_n = sum(1 for card in ctx.played if card.suit == suit)
     remaining_n = 8 - played_n
     snapshot = ctx.snapshot
     if ask_remaining:
@@ -347,6 +351,14 @@ def _q_suit_count(ctx: _Context) -> QuizQuestion | None:
     return _make_question(
         "count", topic, prompt, options, str(value), {str(value)}, explanation,
     )
+
+
+def _q_suit_count(ctx: _Context) -> QuizQuestion | None:
+    choice = _suit_count_choice(ctx)
+    if choice is None:
+        return None
+    suit, _played_n, ask_remaining, _topic = choice
+    return _suit_count_question(ctx, suit, ask_remaining)
 
 
 def _q_points_our(ctx: _Context) -> QuizQuestion | None:
@@ -435,6 +447,31 @@ def _q_best_trump(ctx: _Context) -> QuizQuestion | None:
     )
 
 
+def _best_suit_question(ctx: _Context, suit: Suit) -> QuizQuestion | None:
+    snapshot = ctx.snapshot
+    atout = snapshot.atout
+    topic = f"best_suit_{suit.name}"
+    if topic in ctx.used:
+        return None
+    remaining = [card for card in ctx.remaining if card.suit == suit]
+    if not remaining:
+        return None
+    best = min(remaining, key=lambda card: (card.strength_index(atout), card.rank.name))
+    options = _card_options(best, suit, snapshot, atout, topic)
+    if isinstance(atout, Suit) and suit == atout:
+        prompt = "Quelle est la meilleure carte restante à l'atout ?"
+        suit_label = "à l'atout"
+    else:
+        prompt = (f"Quelle est la meilleure carte restante dans la couleur "
+                  f"{suit.symbol()} ?")
+        suit_label = f"dans la couleur {suit.symbol()}"
+    explanation = _best_card_explanation(ctx, best, suit, suit_label)
+    return _make_question(
+        "best", topic, prompt, options, _card_key(best), {_card_key(best)},
+        explanation,
+    )
+
+
 def _q_best_suit(ctx: _Context) -> QuizQuestion | None:
     snapshot = ctx.snapshot
     atout = snapshot.atout
@@ -455,22 +492,7 @@ def _q_best_suit(ctx: _Context) -> QuizQuestion | None:
     with_played = [suit for suit in valid
                    if any(card.suit == suit for card in ctx.played)]
     suit = (with_played or valid)[0]
-    topic = f"best_suit_{suit.name}"
-    remaining = [card for card in ctx.remaining if card.suit == suit]
-    best = min(remaining, key=lambda card: (card.strength_index(atout), card.rank.name))
-    options = _card_options(best, suit, snapshot, atout, topic)
-    if isinstance(atout, Suit) and suit == atout:
-        prompt = "Quelle est la meilleure carte restante à l'atout ?"
-        suit_label = "à l'atout"
-    else:
-        prompt = (f"Quelle est la meilleure carte restante dans la couleur "
-                  f"{suit.symbol()} ?")
-        suit_label = f"dans la couleur {suit.symbol()}"
-    explanation = _best_card_explanation(ctx, best, suit, suit_label)
-    return _make_question(
-        "best", topic, prompt, options, _card_key(best), {_card_key(best)},
-        explanation,
-    )
+    return _best_suit_question(ctx, suit)
 
 
 def _seat_options(viewer: int) -> tuple[QuizOption, ...]:
@@ -497,52 +519,39 @@ def _location_question(ctx: _Context, target: Card, *, trump: bool,
     possible = [seat for seat in other_seats if target.suit not in voids[seat]]
     if holder not in possible:
         return None
+    # Les questions « À ton avis » incertaines sont mises de côté : on ne pose
+    # une question de localisation que si les vides publics désignent un seul
+    # siège possible. La réponse est alors certaine.
+    if len(possible) != 1:
+        return None
+    void_seats = [seat for seat in other_seats if seat not in possible]
     options = _seat_options(snapshot.viewer)
     label = _card_label(target)
     if trump:
         if last_of_suit:
-            prompt = f"À ton avis, où se trouve le dernier atout ({label}) ?"
+            prompt = f"Qui détient le dernier atout ({label}) ?"
         else:
-            prompt = f"À ton avis, qui détient {label} à l'atout ?"
+            prompt = f"Qui détient {label} à l'atout ?"
         void_place = "à l'atout"
     else:
         if last_of_suit:
-            prompt = (f"À ton avis, qui détient la dernière carte de "
+            prompt = (f"Qui détient la dernière carte de "
                       f"{target.suit.symbol()} ({label}) ?")
         else:
-            prompt = f"À ton avis, qui détient {label} ?"
+            prompt = f"Qui détient {label} ?"
         void_place = f"dans la couleur {target.suit.symbol()}"
-    void_seats = [seat for seat in other_seats if seat not in possible]
-    possible_labels = _join_fr(
-        [_seat_inline(snapshot.viewer, seat) for seat in possible])
     holder_text = _seat_inline(snapshot.viewer, holder)
-    if len(possible) == 1:
-        void_labels = _join_fr(
-            [_seat_inline(snapshot.viewer, seat) for seat in void_seats])
-        verb = "avaient" if len(void_seats) > 1 else "avait"
-        explanation = (
-            f"Seul {holder_text} pouvait encore détenir {label} : "
-            f"{_capitalize(void_labels)} {verb} déjà montré un void "
-            f"{void_place}. C'était une déduction."
-        )
-        mode = "deduction"
-    else:
-        if void_seats:
-            void_labels = _join_fr(
-                [_seat_inline(snapshot.viewer, seat) for seat in void_seats])
-            verb = "avaient" if len(void_seats) > 1 else "avait"
-            clue = (f"{_capitalize(possible_labels)} restaient possibles pour "
-                    f"{label} ({void_labels} {verb} montré un void {void_place})")
-        else:
-            clue = (f"Aucun indice public ne permettait de trancher : "
-                    f"{possible_labels} restaient possibles")
-        explanation = (
-            f"{clue} : c'était une estimation. La carte était chez {holder_text}."
-        )
-        mode = "estimation"
+    void_labels = _join_fr(
+        [_seat_inline(snapshot.viewer, seat) for seat in void_seats])
+    verb = "avaient" if len(void_seats) > 1 else "avait"
+    explanation = (
+        f"Seul {holder_text} pouvait encore détenir {label} : "
+        f"{_capitalize(void_labels)} {verb} déjà montré un void "
+        f"{void_place}. C'était une déduction."
+    )
     return _make_question(
-        "opinion", topic, prompt, options, str(holder), {str(holder)},
-        explanation, mode=mode,
+        "deduction", topic, prompt, options, str(holder), {str(holder)},
+        explanation, mode="deduction",
     )
 
 
@@ -554,16 +563,18 @@ def _q_trump_location(ctx: _Context) -> QuizQuestion | None:
     remaining_trumps = [card for card in ctx.remaining if card.suit == atout]
     if not remaining_trumps:
         return None
-    unseen = [card for card in remaining_trumps
-              if card not in ctx.viewer_hand and card not in ctx.localized]
-    if not unseen:
-        return None
-    target = min(
-        unseen,
+    unseen = sorted(
+        (card for card in remaining_trumps
+         if card not in ctx.viewer_hand and card not in ctx.localized),
         key=lambda card: (card.atout_strength_index(), card.rank.name),
     )
     last_of_suit = len(remaining_trumps) == 1
-    return _location_question(ctx, target, trump=True, last_of_suit=last_of_suit)
+    for target in unseen:
+        question = _location_question(
+            ctx, target, trump=True, last_of_suit=last_of_suit)
+        if question is not None:
+            return question
+    return None
 
 
 def _q_card_location(ctx: _Context) -> QuizQuestion | None:
@@ -606,9 +617,14 @@ def _q_card_location(ctx: _Context) -> QuizQuestion | None:
     if not scored:
         return None
     scored.sort(key=lambda item: item[:-1])
-    target = scored[0][-1]
-    last_of_suit = remaining_by_suit.get(target.suit, 0) == 1
-    return _location_question(ctx, target, trump=False, last_of_suit=last_of_suit)
+    for item in scored:
+        target = item[-1]
+        last_of_suit = remaining_by_suit.get(target.suit, 0) == 1
+        question = _location_question(
+            ctx, target, trump=False, last_of_suit=last_of_suit)
+        if question is not None:
+            return question
+    return None
 
 
 def _build_context(snapshot: QuizSnapshot) -> _Context:
@@ -629,27 +645,63 @@ def _build_context(snapshot: QuizSnapshot) -> _Context:
     )
 
 
-def build_quiz(snapshot: QuizSnapshot) -> list[QuizQuestion]:
-    """Construit une suite de 2 ou 3 questions adaptées au pli courant.
+def _linked_follow_up(ctx: _Context, primary: QuizQuestion) -> QuizQuestion | None:
+    """Seconde question autorisée uniquement si elle prolonge directement la première."""
+    topic = primary.topic
+    if topic in ("trumps_played", "trumps_remaining"):
+        return _q_best_trump(ctx)
+    if topic == "best_trump":
+        for ask_remaining in (True, False):
+            question = _trumps_count_question(ctx, ask_remaining)
+            if question is not None:
+                return question
+        return None
+    if topic.startswith(("suit_played_", "suit_remaining_")):
+        suit_name = topic.rsplit("_", 1)[1]
+        try:
+            suit = Suit[suit_name]
+        except KeyError:
+            return None
+        return _best_suit_question(ctx, suit)
+    if topic.startswith("best_suit_"):
+        try:
+            suit = Suit[topic[len("best_suit_"):]]
+        except KeyError:
+            return None
+        for ask_remaining in (True, False):
+            question = _suit_count_question(ctx, suit, ask_remaining)
+            if question is not None:
+                return question
+        return None
+    if topic == "points_our":
+        return _q_points_opponent(ctx)
+    if topic == "points_opponent":
+        return _q_points_our(ctx)
+    return None
 
-    La difficulté de lecture des points et le nombre de questions augmentent
-    avec l'avancement du pli ; la donne choisit un thème pour varier les
-    catégories d'une donne à l'autre. Des questions de repli garantissent une
-    suite non vide en SA/TA ou lorsqu'une couleur est épuisée.
+
+def build_quiz(snapshot: QuizSnapshot) -> list[QuizQuestion]:
+    """Construit la question du pli courant, ou deux questions liées.
+
+    Une seule question est posée par défaut ; une seconde n'est ajoutée que
+    si elle porte sur le même thème (même couleur, même atout ou mêmes points).
+    La difficulté de lecture des points suit l'avancement du pli, et le thème
+    tourne selon la donne et le pli pour varier les catégories. Les questions
+    incertaines sont exclues ; des questions de repli garantissent une suite
+    non vide en SA/TA ou lorsqu'une couleur est épuisée.
     """
     ctx = _build_context(snapshot)
     checkpoint = max(3, min(7, snapshot.checkpoint))
-    target_count = 2 if checkpoint < 5 else 3
-    theme = (max(1, snapshot.donne_number) - 1) % 4
+    theme = ((max(1, snapshot.donne_number) - 1) + (checkpoint - 3)) % 4
     chains = (
-        [_q_trumps_count, _q_trump_location, _q_best_trump,
+        [_q_trumps_count, _q_best_trump, _q_trump_location,
          _q_best_suit, _q_points_our],
         [_q_points_our, _q_points_opponent, _q_suit_count,
          _q_best_suit, _q_card_location],
-        [_q_suit_count, _q_card_location, _q_best_suit,
-         _q_points_our, _q_best_trump],
-        [_q_points_our, _q_trumps_count, _q_best_trump,
-         _q_card_location, _q_points_opponent],
+        [_q_card_location, _q_trump_location, _q_suit_count,
+         _q_best_suit, _q_points_our],
+        [_q_best_suit, _q_trumps_count, _q_best_trump,
+         _q_points_our, _q_card_location],
     )
     fallbacks = [
         _q_suit_count, _q_points_our, _q_best_suit, _q_card_location,
@@ -659,13 +711,21 @@ def build_quiz(snapshot: QuizSnapshot) -> list[QuizQuestion]:
     for builder in fallbacks:
         if builder not in builders:
             builders.append(builder)
-    questions: list[QuizQuestion] = []
+    primary = None
     for builder in builders:
-        if len(questions) >= target_count:
-            break
         question = builder(ctx)
         if question is None or question.topic in ctx.used:
             continue
-        ctx.used.add(question.topic)
-        questions.append(replace(question, id=f"q{len(questions) + 1}"))
+        primary = question
+        break
+    if primary is None:
+        return []
+    ctx.used.add(primary.topic)
+    questions = [replace(primary, id="q1")]
+    allow_pair = (max(1, snapshot.donne_number) + checkpoint) % 3 == 0
+    if allow_pair:
+        follow_up = _linked_follow_up(ctx, primary)
+        if follow_up is not None and follow_up.topic not in ctx.used:
+            ctx.used.add(follow_up.topic)
+            questions.append(replace(follow_up, id="q2"))
     return questions

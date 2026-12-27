@@ -128,9 +128,11 @@
   let trainingHintRevealed = false;
   let trainingHintButton = null;
   // Quiz QCM du mode entraînement : la sélection reste locale jusqu'à la
-  // validation ; le serveur seul corrige et fait avancer le quiz.
+  // validation ; le serveur seul enregistre la réponse, sans la corriger en
+  // cours de jeu. Le bilan cumulé n'est consultable qu'à la fin de la partie.
   let trainingQuizDraft = { key: null, option: null };
   let trainingQuizFocusKey = null;
+  let trainingQuizRecapOpen = false;
 
   // Bulles d'annonce (enchères / coinche) : elles restent affichées tant que
   // dure la phase d'enchères (la nouvelle annonce d'un joueur remplace la
@@ -675,6 +677,7 @@
     }
     trainingQuizDraft = { key: null, option: null };
     trainingQuizFocusKey = null;
+    trainingQuizRecapOpen = false;
     document.getElementById("training-quiz").classList.add("hidden");
     document.getElementById("training-quiz-content").replaceChildren();
     document.getElementById("training-badge").classList.add("hidden");
@@ -1974,6 +1977,14 @@
     event.stopPropagation();
     socket.emit("replay_deal", { code: roomCode, game_id: recapState.game_id });
   });
+  document.getElementById("donne-recap").addEventListener("click", event => {
+    const button = event.target.closest("#btn-quiz-recap");
+    if (!button || !recapState) return;
+    event.stopPropagation();
+    trainingQuizRecapOpen = true;
+    trainingQuizFocusKey = null;
+    renderTrainingQuiz(lastRenderedState || recapState);
+  });
   document.addEventListener("keydown", event => {
     if (!handReviewState) return;
     if (event.key === "Escape") {
@@ -2159,6 +2170,10 @@
         (recapState.completed_deals?.length
           ? '<div class="recap-actions"><button id="btn-hand-review" class="btn btn-secondary" type="button">Voir les mains</button></div>'
           : "") +
+        (finalRecap && recapState.training_mode && Number.isInteger(recapState.your_seat)
+          && recapState.training_quiz_recap?.items?.length
+          ? '<div class="recap-actions"><button id="btn-quiz-recap" class="btn btn-secondary" type="button">Bilan du quiz</button></div>'
+          : "") +
         (recapState.training_mode && Number.isInteger(recapState.your_seat)
           ? '<div class="recap-actions"><button id="btn-replay-deal" class="btn btn-secondary" type="button" title="Rejouer la même donne avec les mêmes cartes et le même donneur">Rejouer la manche</button></div>'
           : "") +
@@ -2203,22 +2218,25 @@
   // ------------------------------------------------------------------
   // Quiz QCM du mode entraînement (payload privé du siège, jamais partagé)
   // ------------------------------------------------------------------
-  function trainingQuizSummaryHtml(quiz) {
-    const summary = quiz.summary || { items: [], score: {} };
-    const score = summary.score || {};
-    const total = score.total ?? quiz.total ?? 0;
+  function trainingQuizSummaryHtml(recap) {
+    const score = recap.score || {};
+    const total = score.total ?? recap.total ?? 0;
     const correct = score.correct || 0;
     const skipped = score.skipped || 0;
     let html = '<p class="training-quiz-score"><strong>' + correct + '</strong> bonne' +
       (correct > 1 ? "s" : "") + ' réponse' + (correct > 1 ? "s" : "") +
       ' sur ' + total + (skipped ? ' · ' + skipped + ' passée' + (skipped > 1 ? "s" : "") : "") +
       '</p><ul class="training-quiz-summary">';
-    (summary.items || []).forEach(item => {
+    (recap.items || []).forEach(item => {
       const status = item.skipped ? "skipped" : (item.correct ? "success" : "failed");
       const badge = item.skipped ? "Passée" : (item.correct ? "Bonne réponse" : "Réponse incorrecte");
+      const context = item.deal_number
+        ? "Donne " + item.deal_number + (item.trick ? " · pli " + item.trick : "")
+        : "";
+      const category = [item.category_label || "", context].filter(Boolean).join(" · ");
       html += '<li class="training-quiz-item ' + status + '">' +
         '<div class="training-quiz-item-head">' +
-        '<span class="training-quiz-item-category">' + escapeHtml(item.category_label || "") + '</span>' +
+        '<span class="training-quiz-item-category">' + escapeHtml(category) + '</span>' +
         '<span class="training-quiz-item-badge">' + badge + '</span></div>' +
         '<p class="training-quiz-item-prompt">' + escapeHtml(item.prompt || "") + '</p>' +
         '<p class="training-quiz-item-answer">' +
@@ -2229,89 +2247,71 @@
         '</li>';
     });
     html += '</ul><div class="training-quiz-actions">' +
-      '<button type="button" id="training-quiz-next" class="btn btn-primary">Reprendre la partie</button></div>';
+      '<button type="button" id="training-quiz-close" class="btn btn-primary">Fermer</button></div>';
     return html;
   }
 
   function renderTrainingQuiz(state) {
     const overlay = document.getElementById("training-quiz");
     const content = document.getElementById("training-quiz-content");
-    const quiz = state && state.training_mode && Number.isInteger(state.your_seat)
-      ? state.training_quiz : null;
-    if (!quiz) {
+    const eligible = state && state.training_mode && Number.isInteger(state.your_seat);
+    const quiz = eligible ? state.training_quiz : null;
+    const recap = eligible ? state.training_quiz_recap : null;
+    if (!recap) trainingQuizRecapOpen = false;
+    if (!quiz && !(trainingQuizRecapOpen && recap)) {
       overlay.classList.add("hidden");
       content.replaceChildren();
       trainingQuizDraft = { key: null, option: null };
       trainingQuizFocusKey = null;
       return;
     }
+    if (!quiz && recap) {
+      content.innerHTML = '<div class="training-quiz-head">' +
+        '<span class="training-quiz-kicker">Quiz d’entraînement</span>' +
+        '<span class="training-quiz-progress">Bilan</span></div>' +
+        '<h2 id="training-quiz-title">Bilan du quiz</h2>' +
+        trainingQuizSummaryHtml(recap);
+      overlay.classList.remove("hidden");
+      const focusKey = "recap:" + (state.game_id || "");
+      if (trainingQuizFocusKey !== focusKey) {
+        trainingQuizFocusKey = focusKey;
+        const target = content.querySelector(".training-quiz-actions .btn");
+        if (target) target.focus({ preventScroll: true });
+      }
+      return;
+    }
     const question = quiz.question || null;
-    const questionKey = question
-      ? quiz.quiz_id + ":" + quiz.stage + ":" + quiz.index + ":" + question.id : null;
+    if (!question) {
+      overlay.classList.add("hidden");
+      content.replaceChildren();
+      return;
+    }
+    const questionKey = quiz.quiz_id + ":" + quiz.stage + ":" + quiz.index + ":" + question.id;
     if (trainingQuizDraft.key !== questionKey) {
       trainingQuizDraft = { key: questionKey, option: null };
     }
-    const summary = quiz.stage === "summary";
-    const progress = summary ? "Bilan" : "Question " + quiz.index + " / " + quiz.total;
+    const progress = (quiz.trick ? "Pli " + quiz.trick + " · " : "") +
+      "Question " + quiz.index + " / " + quiz.total;
     let html = '<div class="training-quiz-head">' +
       '<span class="training-quiz-kicker">Quiz d’entraînement</span>' +
       '<span class="training-quiz-progress">' + escapeHtml(progress) + '</span></div>' +
-      '<h2 id="training-quiz-title">' +
-      escapeHtml(summary ? "Bilan du quiz" : (question ? question.category_label : "Quiz")) +
-      '</h2>';
-    if (summary) {
-      html += trainingQuizSummaryHtml(quiz);
-    } else if (question) {
-      const feedback = quiz.stage === "feedback";
-      const accepted = new Set(question.accepted_keys || []);
-      html += '<p class="training-quiz-prompt">' + escapeHtml(question.prompt) + '</p>' +
-        '<div class="training-quiz-options" role="group" aria-label="Réponses possibles">';
-      question.options.forEach(option => {
-        if (feedback) {
-          const correct = accepted.has(option.key) || option.key === question.correct_key;
-          const selected = option.key === question.selected_key;
-          const cls = "training-quiz-option" +
-            (correct ? " is-correct" : "") +
-            (selected && !correct ? " is-wrong" : "") +
-            (selected ? " is-selected" : "");
-          const mark = correct ? " ✓" : (selected ? " ✗" : "");
-          html += '<div class="' + cls + '" data-option-key="' + escapeHtml(option.key) + '">' +
-            escapeHtml(option.label) + mark + '</div>';
-        } else {
-          const selected = option.key === trainingQuizDraft.option;
-          html += '<button type="button" class="training-quiz-option' +
-            (selected ? " is-selected" : "") + '" data-option-key="' +
-            escapeHtml(option.key) + '" aria-pressed="' + (selected ? "true" : "false") + '">' +
-            escapeHtml(option.label) + '</button>';
-        }
-      });
-      html += '</div>';
-      if (feedback) {
-        const labels = (question.correct_labels || []).join(" / ");
-        html += '<div class="training-quiz-feedback ' +
-          (question.is_correct ? "success" : "failed") + '" role="status">' +
-          '<strong>' + (question.is_correct ? "Bonne réponse !" : "Mauvaise réponse") + '</strong>' +
-          (question.is_correct ? "" :
-            '<p class="training-quiz-answer">Bonne réponse : ' +
-            escapeHtml(labels) + '</p>') +
-          '<p class="training-quiz-explanation">' +
-          escapeHtml(question.explanation || "") + '</p></div>';
-      }
-      html += '<div class="training-quiz-actions">';
-      if (feedback) {
-        html += '<button type="button" id="training-quiz-next" class="btn btn-primary">' +
-          (quiz.index >= quiz.total ? "Voir le bilan" : "Question suivante") + '</button>';
-      } else {
-        html += '<button type="button" id="training-quiz-skip" class="btn btn-secondary">Passer</button>' +
-          '<button type="button" id="training-quiz-confirm" class="btn btn-primary"' +
-          (trainingQuizDraft.option ? "" : " disabled") + '>Valider</button>';
-      }
-      html += '</div>';
-    }
+      '<h2 id="training-quiz-title">' + escapeHtml(question.category_label || "Quiz") + '</h2>' +
+      '<p class="training-quiz-prompt">' + escapeHtml(question.prompt) + '</p>' +
+      '<div class="training-quiz-options" role="group" aria-label="Réponses possibles">';
+    question.options.forEach(option => {
+      const selected = option.key === trainingQuizDraft.option;
+      html += '<button type="button" class="training-quiz-option' +
+        (selected ? " is-selected" : "") + '" data-option-key="' +
+        escapeHtml(option.key) + '" aria-pressed="' + (selected ? "true" : "false") + '">' +
+        escapeHtml(option.label) + '</button>';
+    });
+    html += '</div><div class="training-quiz-actions">' +
+      '<button type="button" id="training-quiz-skip" class="btn btn-secondary">Passer</button>' +
+      '<button type="button" id="training-quiz-confirm" class="btn btn-primary"' +
+      (trainingQuizDraft.option ? "" : " disabled") + '>Valider</button></div>';
     content.innerHTML = html;
     overlay.classList.remove("hidden");
-    const focusKey = quiz.quiz_id + ":" + quiz.stage + ":" + quiz.index + ":" +
-      (question ? question.id : "summary");
+    const focusKey = quiz.quiz_id + ":" + quiz.stage + ":" + quiz.index + ":" + question.id;
     if (trainingQuizFocusKey !== focusKey) {
       trainingQuizFocusKey = focusKey;
       const target = content.querySelector(".training-quiz-options button:not(:disabled)") ||
@@ -2323,6 +2323,14 @@
   document.getElementById("training-quiz-content").addEventListener("click", event => {
     event.stopPropagation();
     const state = lastRenderedState;
+    if (event.target.closest("#training-quiz-close")) {
+      event.preventDefault();
+      trainingQuizRecapOpen = false;
+      trainingQuizFocusKey = null;
+      document.getElementById("training-quiz").classList.add("hidden");
+      document.getElementById("training-quiz-content").replaceChildren();
+      return;
+    }
     const quiz = state && state.training_quiz;
     if (!quiz) return;
     const option = event.target.closest("button.training-quiz-option[data-option-key]");
@@ -2362,16 +2370,15 @@
         game_id: state.game_id,
         quiz_id: quiz.quiz_id,
       });
-      return;
     }
-    if (event.target.closest("#training-quiz-next")) {
-      event.preventDefault();
-      socket.emit("training_quiz_next", {
-        code: roomCode,
-        game_id: state.game_id,
-        quiz_id: quiz.quiz_id,
-      });
-    }
+  });
+
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !trainingQuizRecapOpen) return;
+    event.preventDefault();
+    trainingQuizRecapOpen = false;
+    document.getElementById("training-quiz").classList.add("hidden");
+    document.getElementById("training-quiz-content").replaceChildren();
   });
 
 
