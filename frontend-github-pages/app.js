@@ -1691,14 +1691,10 @@
     face.append(imgBox, nameEl);
     if (hints) {
       const hintText = card.rank + card.symbol;
-      const leftHint = document.createElement("span");
-      leftHint.className = "pc-custom-hint pc-custom-hint-left";
-      leftHint.textContent = hintText;
-      const rightHint = document.createElement("span");
-      rightHint.className = "pc-custom-hint pc-custom-hint-right";
-      rightHint.textContent = hintText;
-      rightHint.setAttribute("aria-hidden", "true");
-      face.append(leftHint, rightHint);
+      const hint = document.createElement("span");
+      hint.className = "pc-custom-hint";
+      hint.textContent = hintText;
+      face.append(hint);
     }
     el.appendChild(face);
   }

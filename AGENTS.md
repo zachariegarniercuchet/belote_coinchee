@@ -880,9 +880,9 @@ image ou sans nom) ; la consultation des mains et des plis reprend le nom
 personnalisé à la place du rang. L'aide partagée du salon
 `training_deck_hints` (`#training-deck-hints`, événement
 `set_training_deck_hints`, verrouillée en partie) ajoute sur chaque carte
-personnalisée la couleur et la valeur d'origine dans les deux coins
-supérieurs (`.pc-custom-hint-left`/`-right`), au-dessus de l'image, pour
-apprendre puis masquer les indices. `GameSession` fige ce réglage dans
+personnalisée la couleur et la valeur d'origine dans le coin supérieur
+gauche (`.pc-custom-hint`), au-dessus de l'image, pour apprendre puis
+masquer les indices. `GameSession` fige ce réglage dans
 `training_deck_hints` et l'expose dans `_build_common()`.
 
 Dans un salon, le créateur est propriétaire (`Room.owner_sid`/`owner_token`,

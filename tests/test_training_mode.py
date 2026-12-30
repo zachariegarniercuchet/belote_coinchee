@@ -380,8 +380,7 @@ class TrainingDeckTests(unittest.TestCase):
                     '"custom-face"',
                     '"pc-custom-img-box"',
                     '"pc-custom-name"',
-                    '"pc-custom-hint pc-custom-hint-left"',
-                    '"pc-custom-hint pc-custom-hint-right"',
+                    '"pc-custom-hint"',
                 ):
                     self.assertIn(marker, source)
                 auth_source = (base / "auth.js").read_text(encoding="utf-8")
@@ -398,8 +397,7 @@ class TrainingDeckTests(unittest.TestCase):
                     ".header-menu", ".playing-card.custom-face",
                     ".pc-custom-face", ".pc-custom-img-box",
                     ".pc-custom-img", ".pc-custom-name",
-                    ".pc-custom-hint", ".pc-custom-hint-left",
-                    ".pc-custom-hint-right",
+                    ".pc-custom-hint",
                     "#screen-decks", ".deck-cards-grid",
                 ):
                     self.assertIn(marker, css)

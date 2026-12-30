@@ -2328,6 +2328,7 @@ button.training-quiz-option:focus-visible { outline: 2px solid var(--gold-light)
 .playing-card.custom-face .pc-custom-hint {
   position: absolute;
   top: 2%;
+  left: 2%;
   z-index: 2;
   display: inline-flex;
   align-items: center;
@@ -2342,8 +2343,6 @@ button.training-quiz-option:focus-visible { outline: 2px solid var(--gold-light)
   line-height: 1;
   white-space: nowrap;
 }
-.playing-card.custom-face .pc-custom-hint-left { left: 2%; }
-.playing-card.custom-face .pc-custom-hint-right { right: 2%; }
 .playing-card.custom-face.red .pc-custom-hint { color: var(--red); }
 .playing-card.custom-face.black .pc-custom-hint { color: var(--black); }
 .playing-card.deck-preview {
