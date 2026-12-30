@@ -25,6 +25,15 @@
     getBotRating() { return null; },
     getHumanRating() { return null; },
     currentUserId() { return null; },
+    listCustomDecks() {
+      return Promise.resolve({ ok: false, unavailable: true, decks: [] });
+    },
+    saveCustomDeck() {
+      return Promise.resolve({ ok: false, unavailable: true });
+    },
+    deleteCustomDeck() {
+      return Promise.resolve({ ok: false, unavailable: true });
+    },
   };
   window.BeloteAuth = api;
 
@@ -96,6 +105,87 @@
     });
 
     let session = null;
+
+    // ----------------------------------------------------------------
+    // Jeux de cartes personnalisés : persistés par compte dans Supabase.
+    // RLS garantit qu'un compte ne lit et ne modifie que ses propres jeux.
+    // ----------------------------------------------------------------
+    function cloudDeckUserId() {
+      return (session && session.user && session.user.id) || null;
+    }
+
+    api.listCustomDecks = async function listCustomDecks() {
+      const userId = cloudDeckUserId();
+      if (!userId) return { ok: false, unauthorized: true, decks: [] };
+      try {
+        const { data, error } = await client
+          .from("custom_decks")
+          .select("deck_key,name,cards")
+          .order("created_at", { ascending: true });
+        if (error) {
+          return { ok: false, error: error.message || "lecture impossible", decks: [] };
+        }
+        const decks = [];
+        (data || []).forEach(row => {
+          if (!row || typeof row.deck_key !== "string") return;
+          decks.push({
+            id: row.deck_key,
+            name: typeof row.name === "string" ? row.name : "",
+            cards: row.cards && typeof row.cards === "object" && !Array.isArray(row.cards)
+              ? row.cards : {},
+          });
+        });
+        return { ok: true, decks: decks };
+      } catch (error) {
+        return { ok: false, error: "lecture impossible", decks: [] };
+      }
+    };
+
+    api.saveCustomDeck = async function saveCustomDeck(deck) {
+      const userId = cloudDeckUserId();
+      if (!userId) return { ok: false, unauthorized: true };
+      if (!deck || typeof deck.id !== "string" || !deck.id) {
+        return { ok: false, error: "jeu invalide" };
+      }
+      try {
+        const { error } = await client
+          .from("custom_decks")
+          .upsert({
+            user_id: userId,
+            deck_key: deck.id,
+            name: typeof deck.name === "string" ? deck.name : "",
+            cards: deck.cards && typeof deck.cards === "object" ? deck.cards : {},
+          }, { onConflict: "user_id,deck_key" });
+        if (error) {
+          return { ok: false, error: error.message || "enregistrement impossible" };
+        }
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: "enregistrement impossible" };
+      }
+    };
+
+    api.deleteCustomDeck = async function deleteCustomDeck(deckId) {
+      const userId = cloudDeckUserId();
+      if (!userId) return { ok: false, unauthorized: true };
+      if (typeof deckId !== "string" || !deckId) {
+        return { ok: false, error: "jeu invalide" };
+      }
+      try {
+        const { error } = await client
+          .from("custom_decks")
+          .delete()
+          .eq("user_id", userId)
+          .eq("deck_key", deckId);
+        if (error) {
+          return { ok: false, error: error.message || "suppression impossible" };
+        }
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: "suppression impossible" };
+      }
+    };
+
     let mode = "login";
     const attempts = new Map();   // game_id -> tentatives d'enregistrement
     const savedGames = new Set(); // game_id déjà enregistrés (anti-doublon)

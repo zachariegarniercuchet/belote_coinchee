@@ -2230,16 +2230,36 @@ button.training-quiz-option:focus-visible { outline: 2px solid var(--gold-light)
 }
 
 /* ---------- Jeux de cartes personnalisés ---------- */
-.open-decks-btn {
-  margin-top: 12px;
-  padding: 10px 12px;
-  border: 1px solid rgba(240,198,116,.35);
-  border-radius: 12px;
-  background: rgba(217,164,65,.1);
-  color: var(--gold-light);
-  font-size: 13px;
+.header-menu {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
 }
-.open-decks-btn:hover { background: rgba(217,164,65,.18); }
+.open-decks-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid rgba(217,164,65,.38);
+  border-radius: 999px;
+  background: rgba(217,164,65,.12);
+  color: var(--gold-light);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.open-decks-btn:hover { background: rgba(217,164,65,.22); }
+@media (max-width: 520px) {
+  .header-menu { gap: 5px; }
+  .open-decks-label { display: none; }
+}
 
 .training-deck-row { margin: 0 0 12px; }
 .training-deck-row .row { margin-bottom: 6px; }

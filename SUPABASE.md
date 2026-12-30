@@ -110,6 +110,15 @@ migration ne peuvent pas être reconstituées. Les courbes commencent donc à ce
 point, puis enregistrent chaque partie cotée suivante. `supabase/setup.sql`
 contient les mêmes tables, triggers et RPC.
 
+La migration `20261230160440_custom_decks.sql` (appliquée au projet le
+30 décembre 2026) crée `custom_decks` pour les jeux de cartes personnalisés du
+mode entraînement. Chaque compte ne lit, crée, modifie et supprime que ses
+propres jeux (RLS par `auth.uid()`), avec un plafond de 20 jeux et une
+validation serveur des identifiants, noms et images (trigger). Un invité garde
+ses jeux dans le navigateur (`localStorage`) ; à la première connexion, ses
+jeux locaux sont versés dans son compte. `supabase/setup.sql` contient le même
+bloc.
+
 ## 3. Brancher le backend Render
 
 Dans Render → le service → **Environment**, ajouter :

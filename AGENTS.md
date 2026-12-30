@@ -121,6 +121,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `auth.js` | Comptes optionnels Supabase : connexion/inscription email, mode invité, historique, fiche de profil, statistiques et page Amis avec BeloElo personnel/commun — connectés uniquement. Chargé après `app.js` dans les deux frontends. |
 | `supabase/migrations/20261221140000_friendships.sql` | Amis : table `friendships` et RPC `friends_search`, `friends_list`, `friends_request`, `friends_respond`, `friends_remove`, `friends_stats` (recrée aussi `public.players` si absente). |
 | `supabase/migrations/20261221223000_beloelo_history_and_friend_stats.sql` | Historique des notes/synergies BeloElo et RPC de courbes personnelles et de statistiques communes filtrables. |
+| `supabase/migrations/20261230160440_custom_decks.sql` | Jeux de cartes personnalisés par compte (`custom_decks`), RLS par utilisateur, validation/plafond des cartes et des 20 jeux. |
 | `logo/` | Emblème source du 10 de trèfle (originaux) et icônes dérivées : favicons 16/32 px et icône Apple 180 px, recolorées aux couleurs du site. |
 | `frontend-github-pages/` | Copie statique de l'interface pour un backend distant. |
 | `supabase/setup.sql`, `SUPABASE.md` | Table `game_history` avec RLS et guide de mise en route des comptes (Render, GitHub Pages, email et Google). |
@@ -854,13 +855,21 @@ de compiler le solveur. Si la bibliothèque est absente, le bouton signale
 l'indice indisponible et l'erreur est journalisée.
 
 En mode entraînement, des **jeux de cartes personnalisés** permettent de
-remplacer la face de chaque carte par un nom et éventuellement une image. Ils
-sont enregistrés uniquement dans le navigateur (`localStorage`
-`belote_custom_decks_v1`, 20 jeux maximum), sans compte ni Supabase :
-l'écran `#screen-decks` (ouvert depuis `#btn-open-decks` sur l'accueil ou
-`#btn-manage-decks` dans le salon) édite les 32 cartes identifiées par
-`RANG_COULEUR` (`VALET_TREFLE`, `AS_PIQUE`, etc.). Limites : nom de jeu 30
-caractères, nom de carte 24, image data URL 30 000 caractères maximum après
+remplacer la face de chaque carte par un nom et éventuellement une image
+(20 jeux maximum par compte/appareil). Un compte connecté les enregistre dans
+Supabase (`public.custom_decks`, RLS par `auth.uid()`, migration
+`20261230160440_custom_decks.sql`, validation et plafond de 20 côté trigger) ;
+`auth.js` expose `listCustomDecks`, `saveCustomDeck` et `deleteCustomDeck`.
+Un invité les garde dans `localStorage` (`belote_custom_decks_v1`) ; à la
+première connexion, `app.js` verse les jeux locaux dans le compte puis tient
+un cache par utilisateur (`belote_custom_decks_v1_user_<id>`) et un marqueur
+`belote_custom_decks_v1_migrated_<id>`. Une fois connecté, le compte fait foi
+(lecture au démarrage et à l'ouverture de l'écran) ; en invité, le stockage
+local reste la référence. L'écran `#screen-decks` s'ouvre depuis
+`#btn-open-decks` dans l'en-tête/menu de l'accueil (et `#btn-manage-decks`
+dans le salon) et édite les 32 cartes identifiées par `RANG_COULEUR`
+(`VALET_TREFLE`, `AS_PIQUE`, etc.). Limites : nom de jeu 30 caractères, nom
+de carte 24, image data URL 30 000 caractères maximum après
 redimensionnement/compression JPEG côté client (96 px, repli 64 px) ; le
 serveur revalide tout (`Room.set_training_decks`, `clean_custom_decks`) et
 ignore les entrées invalides ou sans nom ni image. Le rendu `.playing-card`

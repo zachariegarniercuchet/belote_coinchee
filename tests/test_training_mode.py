@@ -321,15 +321,28 @@ class TrainingDeckTests(unittest.TestCase):
                     'id="btn-deck-new"',
                 ):
                     self.assertIn(marker, html)
+                header = html.split('<header class="site-header">', 1)[1].split(
+                    "</header>", 1)[0]
+                self.assertIn('id="btn-open-decks"', header)
+                home_card = html.split('<div class="home-card">', 1)[1].split(
+                    '<div id="public-card"', 1)[0]
+                self.assertNotIn('id="btn-open-decks"', home_card)
                 source = (base / "app.js").read_text(encoding="utf-8")
                 for marker in (
                     "const DECKS_KEY",
                     "belote_custom_decks_v1",
+                    "belote_custom_decks_v1_user_",
+                    "belote_custom_decks_v1_migrated_",
                     "function customCardEntry",
                     "function applyCardFace",
                     "function openDecksScreen",
                     "function saveCurrentDeck",
+                    "function deleteCurrentDeck",
+                    "function syncDecksWithCloud",
                     "function imageFileToDataUrl",
+                    "listCustomDecks",
+                    "saveCustomDeck",
+                    "deleteCustomDeck",
                     'socket.emit("set_training_decks"',
                     'socket.emit("set_training_deck"',
                     'socket.on("training_deck_update"',
@@ -338,13 +351,38 @@ class TrainingDeckTests(unittest.TestCase):
                     '"pc-custom-name"',
                 ):
                     self.assertIn(marker, source)
+                auth_source = (base / "auth.js").read_text(encoding="utf-8")
+                for marker in (
+                    'from("custom_decks")',
+                    'onConflict: "user_id,deck_key"',
+                    "listCustomDecks",
+                    "saveCustomDeck",
+                    "deleteCustomDeck",
+                ):
+                    self.assertIn(marker, auth_source)
                 css = (base / "style.css").read_text(encoding="utf-8")
                 for marker in (
-                    ".playing-card.custom-face", ".pc-custom-face",
-                    ".pc-custom-img-box", ".pc-custom-img",
-                    ".pc-custom-name", "#screen-decks", ".deck-cards-grid",
+                    ".header-menu", ".playing-card.custom-face",
+                    ".pc-custom-face", ".pc-custom-img-box",
+                    ".pc-custom-img", ".pc-custom-name",
+                    "#screen-decks", ".deck-cards-grid",
                 ):
                     self.assertIn(marker, css)
+        migration = (root / "supabase" / "migrations" /
+                     "20261230160440_custom_decks.sql").read_text(encoding="utf-8")
+        for marker in (
+            "create table if not exists public.custom_decks",
+            "enable row level security",
+            'create policy "custom_decks_select_own"',
+            'create policy "custom_decks_insert_own"',
+            'create policy "custom_decks_update_own"',
+            'create policy "custom_decks_delete_own"',
+            "validate_custom_deck",
+            ">= 20",
+        ):
+            self.assertIn(marker, migration)
+        setup = (root / "supabase" / "setup.sql").read_text(encoding="utf-8")
+        self.assertIn("create table if not exists public.custom_decks", setup)
 
 
 class TrainingQuizSessionTests(unittest.TestCase):

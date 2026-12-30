@@ -25,8 +25,11 @@
       <span class="brand-mark" aria-hidden="true">♠</span>
       <span class="brand-copy">Belote <strong>Coinchée</strong></span>
     </a>
-    <!-- Zone de compte (auth.js) : invisible tant que Supabase n'est pas configuré. -->
-    <div id="auth-area" class="auth-area hidden"></div>
+    <div class="header-menu">
+      <button id="btn-open-decks" class="btn open-decks-btn" type="button" title="Jeux de cartes personnalisés" aria-label="Jeux de cartes personnalisés">🎨 <span class="open-decks-label">Jeux de cartes</span></button>
+      <!-- Zone de compte (auth.js) : invisible tant que Supabase n'est pas configuré. -->
+      <div id="auth-area" class="auth-area hidden"></div>
+    </div>
   </header>
 
   <div class="home-layout">
@@ -66,8 +69,6 @@
           </div>
           <button id="btn-create" class="btn btn-primary">Créer le salon</button>
         </div>
-
-        <button id="btn-open-decks" class="btn open-decks-btn" type="button">🎨 Jeux de cartes personnalisés</button>
       </div>
 
       <div id="public-card" class="public-card">
@@ -221,7 +222,7 @@
   <div class="decks-layout">
     <aside class="decks-sidebar">
       <h2>Mes jeux</h2>
-      <p class="decks-note">Enregistrés dans ce navigateur. Le créateur d'un salon d'entraînement les partage avec les autres joueurs.</p>
+      <p class="decks-note">Enregistrés dans ton compte connecté (ou dans ce navigateur en invité). Le créateur d'un salon d'entraînement les partage avec les autres joueurs.</p>
       <div id="deck-list" class="deck-list"></div>
       <button id="btn-deck-new" class="btn btn-primary" type="button">＋ Nouveau jeu</button>
     </aside>

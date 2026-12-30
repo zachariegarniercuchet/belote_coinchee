@@ -69,6 +69,7 @@
     });
   }
   window.addEventListener("belote-auth-changed", syncAccountToServer);
+  window.addEventListener("belote-auth-changed", () => { syncDecksWithCloud(); });
 
   function rememberRoom() {
     try {
@@ -120,9 +121,12 @@
   let trainingQuizFocusKey = null;
   let trainingQuizRecapOpen = false;
 
-  // Jeux de cartes personnalisés : sauvegardés uniquement dans ce navigateur
-  // (localStorage), partagés dans un salon d'entraînement par son créateur.
+  // Jeux de cartes personnalisés : dans le compte Supabase connecté, ou dans
+  // ce navigateur (localStorage) en invité ; partagés dans un salon
+  // d'entraînement par son créateur.
   const DECKS_KEY = "belote_custom_decks_v1";
+  const DECKS_USER_KEY_PREFIX = "belote_custom_decks_v1_user_";
+  const DECKS_MIGRATED_KEY_PREFIX = "belote_custom_decks_v1_migrated_";
   const DECK_MAX_COUNT = 20;
   const DECK_MAX_NAME = 30;
   const DECK_MAX_CARD_NAME = 24;
@@ -150,6 +154,10 @@
     VALID_CARD_IDS.add(rank.key + "_" + suit.key);
   }));
   let localDecks = loadLocalDecks();
+  let cloudDecksUserId = null;
+  let cloudDecksSync = null;
+  let cloudDecksSyncUserId = null;
+  let cloudDecksRequestSeq = 0;
   let deckEditor = { deck: null, originalId: null, dirty: false };
   let deckReturnScreen = "screen-home";
   let roomDecks = [];
@@ -569,7 +577,7 @@
       if (hint) {
         hint.textContent = locked
           ? "Les jeux de cartes sont verrouillés pendant la partie."
-          : "Les jeux enregistrés sur cet appareil sont partagés dans le salon. « Normal » utilise les cartes standard.";
+          : "Tes jeux enregistrés (compte ou appareil) sont partagés dans le salon. « Normal » utilise les cartes standard.";
       }
       if (manage) {
         manage.classList.toggle("hidden", locked);
@@ -1002,10 +1010,10 @@
     return { id, name, cards };
   }
 
-  function loadLocalDecks() {
+  function loadDecksFromStorage(storageKey) {
     let raw = [];
     try {
-      raw = JSON.parse(localStorage.getItem(DECKS_KEY) || "[]");
+      raw = JSON.parse(localStorage.getItem(storageKey) || "[]");
     } catch (err) {
       raw = [];
     }
@@ -1023,14 +1031,156 @@
     return decks;
   }
 
-  function persistLocalDecks(nextDecks) {
+  function loadLocalDecks() {
+    return loadDecksFromStorage(DECKS_KEY);
+  }
+
+  function writeDecksToStorage(storageKey, nextDecks) {
     try {
-      localStorage.setItem(DECKS_KEY, JSON.stringify(nextDecks));
-      localDecks = nextDecks;
+      localStorage.setItem(storageKey, JSON.stringify(nextDecks));
       return true;
     } catch (err) {
+      return false;
+    }
+  }
+
+  function persistLocalDecks(nextDecks) {
+    if (!writeDecksToStorage(DECKS_KEY, nextDecks)) {
       showToast("Stockage local indisponible ou plein : impossible d'enregistrer le jeu.");
       return false;
+    }
+    localDecks = nextDecks;
+    return true;
+  }
+
+  function cloudDeckUser() {
+    const auth = window.BeloteAuth;
+    if (!auth || typeof auth.currentUserId !== "function") return null;
+    if (typeof auth.listCustomDecks !== "function"
+        || typeof auth.saveCustomDeck !== "function"
+        || typeof auth.deleteCustomDeck !== "function") return null;
+    return auth.currentUserId() || null;
+  }
+
+  function applyDeckCollection(nextDecks) {
+    localDecks = nextDecks;
+    if (deckEditor.deck && !deckEditor.dirty) {
+      const current = localDecks.find(deck => deck.id === deckEditor.deck.id);
+      deckEditor.deck = current
+        ? cloneDeck(current)
+        : (localDecks.length ? cloneDeck(localDecks[0]) : null);
+      deckEditor.originalId = deckEditor.deck ? deckEditor.deck.id : null;
+    } else if (!deckEditor.deck && localDecks.length) {
+      deckEditor.deck = cloneDeck(localDecks[0]);
+      deckEditor.originalId = localDecks[0].id;
+      setDeckDirty(false);
+    }
+    const screen = document.getElementById("screen-decks");
+    if (screen && !screen.classList.contains("hidden")) renderDecksScreen();
+    maybePushDecksToRoom(lastLobbyState);
+  }
+
+  async function syncDecksWithCloud() {
+    const auth = window.BeloteAuth;
+    const userId = cloudDeckUser();
+    if (!userId) {
+      cloudDecksRequestSeq += 1;
+      cloudDecksSync = null;
+      cloudDecksSyncUserId = null;
+      if (cloudDecksUserId) {
+        cloudDecksUserId = null;
+        applyDeckCollection(loadDecksFromStorage(DECKS_KEY));
+      }
+      return;
+    }
+    if (cloudDecksSync && cloudDecksSyncUserId === userId) {
+      return cloudDecksSync;
+    }
+    const seq = ++cloudDecksRequestSeq;
+    const run = (async () => {
+      const cacheKey = DECKS_USER_KEY_PREFIX + userId;
+      const cached = loadDecksFromStorage(cacheKey);
+      if (cloudDecksUserId !== userId && cached.length) {
+        cloudDecksUserId = userId;
+        applyDeckCollection(cached);
+      }
+      const listed = await auth.listCustomDecks();
+      if (seq !== cloudDecksRequestSeq || cloudDeckUser() !== userId) return;
+      if (!listed || !listed.ok) {
+        if (listed && listed.error) {
+          console.warn("[decks] lecture des jeux du compte impossible :", listed.error);
+        }
+        return;
+      }
+      const remote = [];
+      const seen = new Set();
+      (listed.decks || []).forEach(raw => {
+        if (remote.length >= DECK_MAX_COUNT) return;
+        const deck = sanitizeLocalDeck(raw);
+        if (deck && !seen.has(deck.id)) {
+          seen.add(deck.id);
+          remote.push(deck);
+        }
+      });
+      let merged = remote;
+      let migrated = true;
+      try {
+        migrated = localStorage.getItem(DECKS_MIGRATED_KEY_PREFIX + userId) === "1";
+      } catch (err) {
+        migrated = true;
+      }
+      if (!migrated) {
+        let uploadsOk = true;
+        const guestDecks = loadDecksFromStorage(DECKS_KEY);
+        for (const guest of guestDecks) {
+          if (seq !== cloudDecksRequestSeq || cloudDeckUser() !== userId) return;
+          if (seen.has(guest.id)) continue;
+          if (merged.length >= DECK_MAX_COUNT) break;
+          const saved = await auth.saveCustomDeck(guest);
+          if (seq !== cloudDecksRequestSeq || cloudDeckUser() !== userId) return;
+          if (!saved || !saved.ok) {
+            uploadsOk = false;
+            console.warn("[decks] envoi d'un jeu local vers le compte impossible :",
+              saved && saved.error);
+            seen.add(guest.id);
+            merged.push(guest);
+            continue;
+          }
+          seen.add(guest.id);
+          merged.push(guest);
+        }
+        if (uploadsOk) {
+          try {
+            localStorage.setItem(DECKS_MIGRATED_KEY_PREFIX + userId, "1");
+            localStorage.removeItem(DECKS_KEY);
+          } catch (err) { /* stockage local indisponible : nouvelle tentative au prochain passage */ }
+        }
+      }
+      cloudDecksUserId = userId;
+      writeDecksToStorage(cacheKey, merged);
+      applyDeckCollection(merged);
+    })();
+    cloudDecksSync = run;
+    cloudDecksSyncUserId = userId;
+    try {
+      await run;
+    } finally {
+      if (cloudDecksSync === run) {
+        cloudDecksSync = null;
+        cloudDecksSyncUserId = null;
+      }
+    }
+  }
+
+  async function ensureCloudDecksReady() {
+    const userId = cloudDeckUser();
+    if (!userId) return;
+    if (cloudDecksSync && cloudDecksSyncUserId === userId) {
+      await cloudDecksSync;
+      return;
+    }
+    if (cloudDecksUserId !== userId) {
+      await syncDecksWithCloud();
     }
   }
 
@@ -1063,6 +1213,7 @@
     }
     showScreen("screen-decks");
     renderDecksScreen();
+    if (cloudDeckUser()) syncDecksWithCloud();
   }
 
   function selectLocalDeck(deckId) {
@@ -1093,7 +1244,7 @@
     }
   }
 
-  function saveCurrentDeck() {
+  async function saveCurrentDeck() {
     const draft = deckEditor.deck;
     if (!draft) return;
     const name = (draft.name || "").trim().slice(0, DECK_MAX_NAME);
@@ -1116,11 +1267,31 @@
       return;
     }
     const saved = { id: draft.id, name, cards };
-    const exists = localDecks.some(deck => deck.id === saved.id);
-    const next = exists
-      ? localDecks.map(deck => (deck.id === saved.id ? saved : deck))
-      : [...localDecks, saved];
-    if (!persistLocalDecks(next)) return;
+    const userId = cloudDeckUser();
+    if (userId) {
+      await ensureCloudDecksReady();
+      const auth = window.BeloteAuth;
+      const result = await auth.saveCustomDeck(saved);
+      if (!result || !result.ok) {
+        showToast("Enregistrement dans le compte impossible" +
+          (result && result.error ? " : " + result.error : "."));
+        return;
+      }
+      cloudDecksUserId = userId;
+      const exists = localDecks.some(deck => deck.id === saved.id);
+      const next = exists
+        ? localDecks.map(deck => (deck.id === saved.id ? saved : deck))
+        : [...localDecks, saved];
+      writeDecksToStorage(DECKS_USER_KEY_PREFIX + userId, next);
+      localDecks = next;
+    } else {
+      const exists = localDecks.some(deck => deck.id === saved.id);
+      const next = exists
+        ? localDecks.map(deck => (deck.id === saved.id ? saved : deck))
+        : [...localDecks, saved];
+      if (!persistLocalDecks(next)) return;
+    }
+    if (!deckEditor.deck || deckEditor.deck.id !== saved.id) return;
     deckEditor.deck = cloneDeck(saved);
     deckEditor.originalId = saved.id;
     setDeckDirty(false);
@@ -1129,16 +1300,33 @@
     showToast("Jeu enregistré.");
   }
 
-  function deleteCurrentDeck() {
+  async function deleteCurrentDeck() {
     const draft = deckEditor.deck;
     if (!draft) return;
     const label = draft.name || "ce jeu";
     if (!window.confirm("Supprimer le jeu « " + label + " » ?")) return;
     const exists = localDecks.some(item => item.id === draft.id);
     if (exists) {
-      const next = localDecks.filter(item => item.id !== draft.id);
-      if (!persistLocalDecks(next)) return;
+      const userId = cloudDeckUser();
+      if (userId) {
+        await ensureCloudDecksReady();
+        const auth = window.BeloteAuth;
+        const result = await auth.deleteCustomDeck(draft.id);
+        if (!result || !result.ok) {
+          showToast("Suppression dans le compte impossible" +
+            (result && result.error ? " : " + result.error : "."));
+          return;
+        }
+        cloudDecksUserId = userId;
+        const next = localDecks.filter(item => item.id !== draft.id);
+        writeDecksToStorage(DECKS_USER_KEY_PREFIX + userId, next);
+        localDecks = next;
+      } else {
+        const next = localDecks.filter(item => item.id !== draft.id);
+        if (!persistLocalDecks(next)) return;
+      }
     }
+    if (!deckEditor.deck || deckEditor.deck.id !== draft.id) return;
     deckEditor.deck = null;
     deckEditor.originalId = null;
     setDeckDirty(false);
