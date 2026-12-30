@@ -138,7 +138,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `tests/test_spectators.py` | Salon public : annuaire avec créateur, spectateur sans main, reprise d'un siège de bot entre deux donnes, témoin privé, fermeture automatique des salons abandonnés. |
 | `tests/test_time_control.py` | Échiquier de temps du salon : réglage partagé et verrouillé au démarrage, coup forcé par le bot de secours, joueur viré quand son temps total est épuisé. |
 | `belote/training_quiz.py` | QCM du mode entraînement : génération pure à partir des seuls faits publics (comptage, points, meilleure carte restante, localisation déduite ou estimée) aux plis 3 à 7. |
-| `tests/test_training_mode.py` | Mode entraînement : réglage partagé/verrouillé, absence d'historique dans les deux frontends, valeurs double-dummy SA/TA/capot, légalité et indice privé asynchrone invalidé à chaque position, rejeu de la même manche dans les récapitulatifs intermédiaire et final, QCM (module, pause privée, correction, Passer, reprise). |
+| `tests/test_training_mode.py` | Mode entraînement : réglage partagé/verrouillé, absence d'historique dans les deux frontends, valeurs double-dummy SA/TA/capot, légalité et indice privé asynchrone invalidé à chaque position, rejeu de la même manche dans les récapitulatifs intermédiaire et final, QCM (module, pause privée, correction, Passer, reprise), jeux de cartes personnalisés (téléversement propriétaire, validation, partage, sélection et instantané de session). |
 | `tests/test_supabase_config.py` | Injection des clés Supabase dans la page, repli invité sans configuration et service de `auth.js`. |
 | `tests/test_room_links.py` | QR code et lien de partage : URL publique déduite de l'hôte de la requête (Render), IP Wi-Fi en local et surcharge `PUBLIC_BASE_URL`. |
 | `requirements.txt` | Dépendances web : Flask, Flask-SocketIO et qrcode avec Pillow ; NumPy pour NeuroBot (chargé seulement à la création du bot). |
@@ -256,14 +256,15 @@ Tests de l'automatisme web (avec les dépendances de `requirements.txt`) :
   reconnexions, fins de donne et changements de session.
 - Les événements principaux sont `create_room` (avec `visibility`),
   `join_lobby`, `take_seat`, `leave_seat`, `set_bot`, `set_target_score`,
-  `set_time_control`, `start_game`, `bid_choice`, `play_card`,
+  `set_time_control`, `set_training_mode`, `set_training_decks`,
+  `set_training_deck`, `start_game`, `bid_choice`, `play_card`,
   `request_state`, `dismiss_recap`, `replay_deal`, `new_game`, `list_public_rooms` et
   `request_takeover`. Les clients reçoivent notamment `lobby_update`,
-  `state_update`, `public_rooms` et `error_message`.
+  `state_update`, `training_deck_update`, `public_rooms` et `error_message`.
 - Préserver les identifiants échangés : carte sous la forme `VALET_PIQUE`,
   index d'enchère issu de la liste légale courante, clés de sièges/équipes
   converties en chaînes dans les objets JSON, jeton d'onglet `token` joint à
-  `join_lobby` et `take_seat`. Coordonner toute évolution du
+  `create_room`, `join_lobby` et `take_seat`. Coordonner toute évolution du
   protocole entre serveur, sérialisation et interfaces.
 - L'export `export_game` exige l'appartenance au salon et le `game_id` courant.
   `GameSession` publie un instantané complet après chaque donne, même annulée,
@@ -851,6 +852,39 @@ cours et le contrat ; il maximise les points de cartes restants de l'équipe
 `libcoinche_dd.so` (Linux, glibc 2.17) sont versionnées : Render n'a pas besoin
 de compiler le solveur. Si la bibliothèque est absente, le bouton signale
 l'indice indisponible et l'erreur est journalisée.
+
+En mode entraînement, des **jeux de cartes personnalisés** permettent de
+remplacer la face de chaque carte par un nom et éventuellement une image. Ils
+sont enregistrés uniquement dans le navigateur (`localStorage`
+`belote_custom_decks_v1`, 20 jeux maximum), sans compte ni Supabase :
+l'écran `#screen-decks` (ouvert depuis `#btn-open-decks` sur l'accueil ou
+`#btn-manage-decks` dans le salon) édite les 32 cartes identifiées par
+`RANG_COULEUR` (`VALET_TREFLE`, `AS_PIQUE`, etc.). Limites : nom de jeu 30
+caractères, nom de carte 24, image data URL 30 000 caractères maximum après
+redimensionnement/compression JPEG côté client (96 px, repli 64 px) ; le
+serveur revalide tout (`Room.set_training_decks`, `clean_custom_decks`) et
+ignore les entrées invalides ou sans nom ni image. Le rendu `.playing-card`
+passe par `applyCardFace` : un visuel `.pc-custom-face` avec emplacement
+d'image fixe `.pc-custom-img-box` et emplacement de nom fixe
+`.pc-custom-name` (même taille et position sur toutes les cartes, même sans
+image ou sans nom) ; la consultation des mains et des plis reprend le nom
+personnalisé à la place du rang.
+
+Dans un salon, le créateur est propriétaire (`Room.owner_sid`/`owner_token`,
+`token` de `create_room`, repris par `claim_owner` à la reconnexion avec le
+même jeton d'onglet) : seul lui peut téléverser ses jeux locaux via
+`set_training_decks` (le client propriétaire les pousse automatiquement quand
+le mode entraînement est actif). `lobby_state` ne porte que le résumé
+`training_decks` (`id`, `name`), `training_deck_id` et `is_owner` ; les jeux
+complets (images comprises) voyagent séparément dans `training_deck_update`
+(après `join_lobby`, `request_state`, téléversement ou modification). Le
+sélecteur `#training-deck` du salon (visible en mode entraînement) propose
+« Normal » (défaut) et les jeux du propriétaire ; tout membre peut choisir
+via `set_training_deck`. Téléversement et choix sont verrouillés pendant une
+partie et retirer le jeu sélectionné ramène le salon sur « Normal ».
+`GameSession` fige le jeu sélectionné au démarrage uniquement en mode
+entraînement (`training_deck`) et n'expose que `training_deck_id` dans
+`_build_common()` ; les cartes reçues ne sont jamais dans l'état de jeu.
 
 En mode entraînement, les récapitulatifs intermédiaire et final proposent
 **Rejouer la manche** aux joueurs humains (`#btn-replay-deal`, événement
