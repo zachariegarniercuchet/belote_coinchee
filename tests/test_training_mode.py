@@ -9,6 +9,7 @@ Lancer depuis la racine : python -B -m unittest discover -s tests -p test_traini
 """
 
 from dataclasses import replace
+import json
 import sys
 import threading
 import time
@@ -139,6 +140,211 @@ class TrainingLobbyTests(unittest.TestCase):
             body_start = source[start:start + 400]
             self.assertIn("if (!state || !state.game_over) return;", body_start)
             self.assertIn("if (state.training_mode) return;", body_start)
+
+
+class TrainingDeckTests(unittest.TestCase):
+    IMAGE = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"
+             "CAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZJ8sAAAAASUVORK5CYII=")
+
+    @staticmethod
+    def events(client):
+        return client.get_received()
+
+    @staticmethod
+    def latest(messages, name):
+        found = [m["args"][0] for m in messages
+                 if m["name"] == name and m.get("args")]
+        return found[-1] if found else None
+
+    def test_owner_uploads_sanitized_decks_and_lobby_shares_selection(self):
+        image = self.IMAGE
+        deck = {
+            "id": "deck-1",
+            "name": "  Mon jeu  ",
+            "cards": {
+                "VALET_TREFLE": {"name": "  Ilian  ", "image": image},
+                "AS_PIQUE": {"name": "Zoé", "image": "data:image/svg+xml;base64,PHN2Zz4="},
+                "DIX_COEUR": {"name": "", "image": image},
+                "ROI_CARREAU": {"name": "   "},
+                "INCONNU": {"name": "X"},
+                "SEPT_COEUR": {"name": "A" * 40},
+            },
+        }
+        payload = [
+            deck,
+            {"id": "deck-1", "name": "Doublon", "cards": {"AS_PIQUE": {"name": "Y"}}},
+            {"id": "deck-vide", "name": "Vide", "cards": {}},
+            {"id": "id interdit !", "name": "Invalide",
+             "cards": {"AS_PIQUE": {"name": "Z"}}},
+        ]
+        owner_token = "jeton-proprietaire"
+        with patch.object(server, "rooms", RoomManager()), \
+                patch.object(server, "sid_info", {}):
+            owner = server.socketio.test_client(server.app)
+            guest = server.socketio.test_client(server.app)
+            reconnected = None
+            try:
+                owner.emit("create_room", {"name": "Zoé", "token": owner_token})
+                created = self.latest(self.events(owner), "room_created")
+                code = created["code"]
+                owner.emit("set_training_mode", {"code": code, "training_mode": True})
+                self.events(owner)
+                owner.emit("set_training_decks", {"code": code, "decks": payload})
+                messages = self.events(owner)
+                lobby = self.latest(messages, "lobby_update")
+                self.assertEqual(lobby["training_decks"],
+                                 [{"id": "deck-1", "name": "Mon jeu"}])
+                self.assertTrue(lobby["is_owner"])
+                broadcast = self.latest(messages, "training_deck_update")
+                self.assertIsNone(broadcast["training_deck_id"])
+                shared = broadcast["training_decks"][0]
+                self.assertEqual(shared["name"], "Mon jeu")
+                self.assertEqual(shared["cards"], {
+                    "VALET_TREFLE": {"name": "Ilian", "image": image},
+                    "AS_PIQUE": {"name": "Zoé"},
+                    "DIX_COEUR": {"name": "", "image": image},
+                    "SEPT_COEUR": {"name": "A" * 24},
+                })
+
+                guest.emit("join_lobby", {
+                    "code": code, "name": "Max", "token": "autre-jeton",
+                })
+                guest_messages = self.events(guest)
+                joined = self.latest(guest_messages, "lobby_joined")
+                self.assertFalse(joined["is_owner"])
+                self.assertEqual(joined["training_decks"], lobby["training_decks"])
+                self.assertEqual(
+                    self.latest(guest_messages, "training_deck_update")["training_decks"][0],
+                    shared,
+                )
+                self.events(owner)
+
+                # Un invité ne peut pas remplacer les jeux du propriétaire.
+                guest.emit("set_training_decks", {"code": code, "decks": []})
+                guest_messages = self.events(guest)
+                self.assertIsNotNone(self.latest(guest_messages, "error_message"))
+                self.assertEqual(server.rooms.get(code).training_decks[0]["id"], "deck-1")
+
+                # Le choix est partagé ; un identifiant inconnu est ignoré.
+                guest.emit("set_training_deck", {"code": code, "deck_id": "deck-1"})
+                lobby = self.latest(self.events(guest), "lobby_update")
+                self.assertEqual(lobby["training_deck_id"], "deck-1")
+                guest.emit("set_training_deck", {"code": code, "deck_id": "absent"})
+                lobby = self.latest(self.events(guest), "lobby_update")
+                self.assertEqual(lobby["training_deck_id"], "deck-1")
+                self.events(owner)
+
+                # Partie en cours : téléversement et sélection verrouillés.
+                room = server.rooms.get(code)
+                room.game_session = SimpleNamespace(finished=False)
+                owner.emit("set_training_decks", {"code": code, "decks": []})
+                owner_messages = self.events(owner)
+                self.assertIsNotNone(self.latest(owner_messages, "error_message"))
+                self.assertEqual(room.training_deck_id, "deck-1")
+                owner.emit("set_training_deck", {"code": code, "deck_id": None})
+                self.events(owner)
+                self.assertEqual(room.training_deck_id, "deck-1")
+                room.game_session = None
+
+                # Le propriétaire retrouve son rôle avec le même jeton d'onglet.
+                reconnected = server.socketio.test_client(server.app)
+                reconnected.emit("join_lobby", {
+                    "code": code, "name": "Zoé", "token": owner_token,
+                })
+                rejoined = self.latest(self.events(reconnected), "lobby_joined")
+                self.assertTrue(rejoined["is_owner"])
+
+                # Retirer le jeu sélectionné ramène le salon sur « Normal ».
+                reconnected.emit("set_training_decks", {"code": code, "decks": []})
+                self.assertEqual(server.rooms.get(code).training_decks, [])
+                self.assertIsNone(server.rooms.get(code).training_deck_id)
+            finally:
+                for client in (owner, guest, reconnected):
+                    if client is not None:
+                        client.disconnect()
+
+    def test_selected_deck_is_snapshotted_only_for_training_games(self):
+        deck = {
+            "id": "deck-1",
+            "name": "Mon jeu",
+            "cards": {"VALET_TREFLE": {"name": "Ilian", "image": self.IMAGE}},
+        }
+        room = seated_room("DECKS")
+        room.establish_owner("sid-0", "jeton")
+        room.training_mode = True
+        self.assertTrue(room.set_training_decks([deck], actor_sid="sid-0"))
+        self.assertFalse(room.set_training_decks([deck], actor_sid="sid-1"))
+        self.assertTrue(room.set_training_deck("deck-1"))
+        # Limite de 20 jeux conservée par le nettoyage serveur.
+        many = [{"id": f"d{i}", "name": f"Jeu {i}",
+                 "cards": {"AS_PIQUE": {"name": "A"}}} for i in range(25)]
+        self.assertTrue(room.set_training_decks(many, actor_sid="sid-0"))
+        self.assertEqual(len(room.training_decks), 20)
+        self.assertIsNone(room.training_deck_id)
+        self.assertTrue(room.set_training_decks([deck], actor_sid="sid-0"))
+        self.assertTrue(room.set_training_deck("deck-1"))
+
+        session = GameSession(room, target_score=1000)
+        self.assertEqual(session.training_deck["id"], "deck-1")
+        common = session._build_common()
+        self.assertEqual(common["training_deck_id"], "deck-1")
+        self.assertNotIn("training_decks", common)
+        self.assertNotIn("Ilian", json.dumps(common))
+        room.training_decks[0]["cards"]["VALET_TREFLE"]["name"] = "Modifié"
+        self.assertEqual(
+            session.training_deck["cards"]["VALET_TREFLE"]["name"], "Ilian")
+
+        # La partie verrouille les jeux du salon jusqu'à sa fin.
+        room.game_session = session
+        self.assertFalse(room.set_training_decks([], actor_sid="sid-0"))
+        self.assertFalse(room.set_training_deck(None))
+        self.assertEqual(room.training_deck_id, "deck-1")
+
+        other = seated_room("NORMAL")
+        other.training_mode = False
+        other.set_training_decks([deck])
+        other.set_training_deck("deck-1")
+        session_normal = GameSession(other, target_score=1000)
+        self.assertIsNone(session_normal.training_deck)
+        self.assertIsNone(session_normal._build_common()["training_deck_id"])
+
+    def test_custom_deck_ui_and_face_hooks_exist_in_both_frontends(self):
+        root = Path(__file__).resolve().parents[1]
+        for base in (root, root / "frontend-github-pages"):
+            with self.subTest(base=str(base)):
+                html = (base / "index.html").read_text(encoding="utf-8")
+                for marker in (
+                    'id="btn-open-decks"', 'id="training-deck-row"',
+                    'id="training-deck"', 'id="btn-manage-decks"',
+                    'id="screen-decks"', 'id="deck-list"',
+                    'id="deck-cards-grid"', 'id="btn-deck-save"',
+                    'id="btn-deck-new"',
+                ):
+                    self.assertIn(marker, html)
+                source = (base / "app.js").read_text(encoding="utf-8")
+                for marker in (
+                    "const DECKS_KEY",
+                    "belote_custom_decks_v1",
+                    "function customCardEntry",
+                    "function applyCardFace",
+                    "function openDecksScreen",
+                    "function saveCurrentDeck",
+                    "function imageFileToDataUrl",
+                    'socket.emit("set_training_decks"',
+                    'socket.emit("set_training_deck"',
+                    'socket.on("training_deck_update"',
+                    '"custom-face"',
+                    '"pc-custom-img-box"',
+                    '"pc-custom-name"',
+                ):
+                    self.assertIn(marker, source)
+                css = (base / "style.css").read_text(encoding="utf-8")
+                for marker in (
+                    ".playing-card.custom-face", ".pc-custom-face",
+                    ".pc-custom-img-box", ".pc-custom-img",
+                    ".pc-custom-name", "#screen-decks", ".deck-cards-grid",
+                ):
+                    self.assertIn(marker, css)
 
 
 class TrainingQuizSessionTests(unittest.TestCase):

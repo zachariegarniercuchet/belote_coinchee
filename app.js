@@ -134,6 +134,44 @@
   let trainingQuizFocusKey = null;
   let trainingQuizRecapOpen = false;
 
+  // Jeux de cartes personnalisés : sauvegardés uniquement dans ce navigateur
+  // (localStorage), partagés dans un salon d'entraînement par son créateur.
+  const DECKS_KEY = "belote_custom_decks_v1";
+  const DECK_MAX_COUNT = 20;
+  const DECK_MAX_NAME = 30;
+  const DECK_MAX_CARD_NAME = 24;
+  const DECK_MAX_IMAGE_CHARS = 30000;
+  const DECK_IMAGE_RE = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
+  const DECK_ID_RE = /^[A-Za-z0-9_-]{1,48}$/;
+  const DECK_RANKS = [
+    { key: "AS", short: "A", label: "As" },
+    { key: "ROI", short: "R", label: "Roi" },
+    { key: "DAME", short: "D", label: "Dame" },
+    { key: "VALET", short: "V", label: "Valet" },
+    { key: "DIX", short: "10", label: "10" },
+    { key: "NEUF", short: "9", label: "9" },
+    { key: "HUIT", short: "8", label: "8" },
+    { key: "SEPT", short: "7", label: "7" },
+  ];
+  const DECK_SUITS = [
+    { key: "PIQUE", label: "Pique", symbol: "♠", color: "black" },
+    { key: "COEUR", label: "Cœur", symbol: "♥", color: "red" },
+    { key: "TREFLE", label: "Trèfle", symbol: "♣", color: "black" },
+    { key: "CARREAU", label: "Carreau", symbol: "♦", color: "red" },
+  ];
+  const VALID_CARD_IDS = new Set();
+  DECK_SUITS.forEach(suit => DECK_RANKS.forEach(rank => {
+    VALID_CARD_IDS.add(rank.key + "_" + suit.key);
+  }));
+  let localDecks = loadLocalDecks();
+  let deckEditor = { deck: null, originalId: null, dirty: false };
+  let deckReturnScreen = "screen-home";
+  let roomDecks = [];
+  let roomDecksCode = null;
+  let deckRenderVersion = 0;
+  let lastDeckPushKey = null;
+  let activeDeck = null;
+
   // Bulles d'annonce (enchères / coinche) : elles restent affichées tant que
   // dure la phase d'enchères (la nouvelle annonce d'un joueur remplace la
   // précédente), puis disparaissent une fois la phase terminée.
@@ -203,6 +241,7 @@
     socket.emit("create_room", {
       name,
       visibility: picked ? picked.value : "public",
+      token: clientToken(),
       user_id: currentUserId(),
     });
   });
@@ -492,7 +531,99 @@
     });
   }
 
+  const trainingDeckSelect = document.getElementById("training-deck");
+  if (trainingDeckSelect) {
+    trainingDeckSelect.addEventListener("change", () => {
+      if (!roomCode) return;
+      socket.emit("set_training_deck", {
+        code: roomCode,
+        deck_id: trainingDeckSelect.value || null,
+      });
+    });
+  }
+  const manageDecksBtn = document.getElementById("btn-manage-decks");
+  if (manageDecksBtn) {
+    manageDecksBtn.addEventListener("click", () => openDecksScreen("screen-lobby"));
+  }
+  const openDecksBtn = document.getElementById("btn-open-decks");
+  if (openDecksBtn) {
+    openDecksBtn.addEventListener("click", () => openDecksScreen("screen-home"));
+  }
+
+  function renderTrainingDeckRow(state) {
+    const row = document.getElementById("training-deck-row");
+    const select = document.getElementById("training-deck");
+    const hint = document.getElementById("training-deck-hint");
+    const manage = document.getElementById("btn-manage-decks");
+    if (!row || !select) return;
+    const trainingOn = !!state.training_mode;
+    row.classList.toggle("hidden", !trainingOn);
+    if (!trainingOn) return;
+    const decks = Array.isArray(state.training_decks) ? state.training_decks : [];
+    const selected = state.training_deck_id || "";
+    const optionsKey = decks.map(deck => deck.id + ":" + deck.name).join("|");
+    if (select.dataset.optionsKey !== optionsKey) {
+      select.dataset.optionsKey = optionsKey;
+      select.innerHTML = "";
+      const normal = document.createElement("option");
+      normal.value = "";
+      normal.textContent = "Normal";
+      select.appendChild(normal);
+      decks.forEach(deck => {
+        const opt = document.createElement("option");
+        opt.value = deck.id;
+        opt.textContent = deck.name;
+        select.appendChild(opt);
+      });
+    }
+    select.value = decks.some(deck => deck.id === selected) ? selected : "";
+    const locked = !!state.game_in_progress;
+    select.disabled = locked;
+    if (state.is_owner) {
+      if (hint) {
+        hint.textContent = locked
+          ? "Les jeux de cartes sont verrouillés pendant la partie."
+          : "Les jeux enregistrés sur cet appareil sont partagés dans le salon. « Normal » utilise les cartes standard.";
+      }
+      if (manage) {
+        manage.classList.toggle("hidden", locked);
+        manage.textContent = "Gérer mes jeux de cartes";
+      }
+    } else {
+      if (hint) {
+        hint.textContent = decks.length
+          ? "Le créateur du salon partage ses jeux de cartes."
+          : "Aucun jeu personnalisé partagé par le créateur pour l'instant.";
+      }
+      if (manage) manage.classList.add("hidden");
+    }
+  }
+
+  function resetRoomDecks(code) {
+    if (roomDecksCode !== code) {
+      roomDecks = [];
+      deckRenderVersion += 1;
+    }
+    roomDecksCode = code || null;
+    lastDeckPushKey = null;
+  }
+
+  function maybePushDecksToRoom(state) {
+    if (!state || !roomCode || !state.is_owner || !state.training_mode) return;
+    if (state.game_in_progress) return;
+    const key = roomCode + "|" + JSON.stringify(localDecks);
+    if (lastDeckPushKey === key) return;
+    if (!localDecks.length && !(state.training_decks || []).length) {
+      lastDeckPushKey = key;
+      return;
+    }
+    lastDeckPushKey = key;
+    socket.emit("set_training_decks", { code: roomCode, decks: localDecks });
+  }
+
   function renderSeats(state) {
+    renderTrainingDeckRow(state);
+    maybePushDecksToRoom(state);
     lastLobbyState = state;
     mySeatChosen = state.your_seat ?? null;
     renderLobbyBadges(state);
@@ -700,6 +831,7 @@
   // ------------------------------------------------------------------
   socket.on("room_created", data => {
     roomCode = data.code;
+    resetRoomDecks(data.code);
     myName = data.name;
     rememberRoom();
     enterLobby(data.code);
@@ -707,6 +839,7 @@
 
   socket.on("lobby_joined", data => {
     roomCode = data.code;
+    resetRoomDecks(data.code);
     rememberRoom();
     enterLobby(data.code);
     renderSeats(data);
@@ -715,6 +848,17 @@
   socket.on("lobby_update", data => {
     if (data.code !== roomCode) return;
     renderSeats(data);
+  });
+
+  socket.on("training_deck_update", data => {
+    if (!data || data.code !== roomCode) return;
+    roomDecks = Array.isArray(data.training_decks) ? data.training_decks : [];
+    roomDecksCode = data.code;
+    deckRenderVersion += 1;
+    const gameScreen = document.getElementById("screen-game");
+    if (lastRenderedState && gameScreen && !gameScreen.classList.contains("hidden")) {
+      renderGame(lastRenderedState);
+    }
   });
 
   socket.on("game_started", () => {
@@ -840,6 +984,430 @@
   });
 
   // ------------------------------------------------------------------
+  // Jeux de cartes personnalisés (stockage local et éditeur)
+  // ------------------------------------------------------------------
+  function cloneDeck(deck) {
+    return JSON.parse(JSON.stringify(deck));
+  }
+
+  function sanitizeLocalDeck(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const id = typeof raw.id === "string" ? raw.id.trim() : "";
+    if (!DECK_ID_RE.test(id)) return null;
+    const rawName = typeof raw.name === "string" ? raw.name.trim() : "";
+    if (!rawName) return null;
+    const name = rawName.slice(0, DECK_MAX_NAME);
+    const cards = {};
+    if (raw.cards && typeof raw.cards === "object" && !Array.isArray(raw.cards)) {
+      Object.keys(raw.cards).forEach(cardId => {
+        if (!VALID_CARD_IDS.has(cardId)) return;
+        const entry = raw.cards[cardId];
+        if (!entry || typeof entry !== "object") return;
+        const cardName = typeof entry.name === "string"
+          ? entry.name.trim().slice(0, DECK_MAX_CARD_NAME) : "";
+        const image = typeof entry.image === "string"
+          && entry.image.length <= DECK_MAX_IMAGE_CHARS
+          && DECK_IMAGE_RE.test(entry.image) ? entry.image : "";
+        if (!cardName && !image) return;
+        cards[cardId] = image ? { name: cardName, image } : { name: cardName };
+      });
+    }
+    if (!Object.keys(cards).length) return null;
+    return { id, name, cards };
+  }
+
+  function loadLocalDecks() {
+    let raw = [];
+    try {
+      raw = JSON.parse(localStorage.getItem(DECKS_KEY) || "[]");
+    } catch (err) {
+      raw = [];
+    }
+    if (!Array.isArray(raw)) return [];
+    const decks = [];
+    const seen = new Set();
+    raw.forEach(item => {
+      if (decks.length >= DECK_MAX_COUNT) return;
+      const deck = sanitizeLocalDeck(item);
+      if (deck && !seen.has(deck.id)) {
+        seen.add(deck.id);
+        decks.push(deck);
+      }
+    });
+    return decks;
+  }
+
+  function persistLocalDecks(nextDecks) {
+    try {
+      localStorage.setItem(DECKS_KEY, JSON.stringify(nextDecks));
+      localDecks = nextDecks;
+      return true;
+    } catch (err) {
+      showToast("Stockage local indisponible ou plein : impossible d'enregistrer le jeu.");
+      return false;
+    }
+  }
+
+  function newDeckId() {
+    let id;
+    do {
+      id = "deck-" + Date.now().toString(36) + "-" +
+        Math.random().toString(36).slice(2, 8);
+    } while (localDecks.some(deck => deck.id === id));
+    return id;
+  }
+
+  function confirmDiscardDeckChanges() {
+    if (!deckEditor.dirty) return true;
+    return window.confirm("Abandonner les modifications non enregistrées ?");
+  }
+
+  function setDeckDirty(dirty) {
+    deckEditor.dirty = !!dirty;
+    const indicator = document.getElementById("deck-dirty");
+    if (indicator) indicator.classList.toggle("hidden", !deckEditor.dirty);
+  }
+
+  function openDecksScreen(returnScreen) {
+    deckReturnScreen = returnScreen === "screen-lobby" ? "screen-lobby" : "screen-home";
+    if (!deckEditor.deck && localDecks.length) {
+      deckEditor.deck = cloneDeck(localDecks[0]);
+      deckEditor.originalId = localDecks[0].id;
+      setDeckDirty(false);
+    }
+    showScreen("screen-decks");
+    renderDecksScreen();
+  }
+
+  function selectLocalDeck(deckId) {
+    const deck = localDecks.find(item => item.id === deckId);
+    if (!deck) return;
+    if (deckEditor.deck && deckEditor.deck.id === deckId && !deckEditor.dirty) return;
+    if (!confirmDiscardDeckChanges()) return;
+    deckEditor.deck = cloneDeck(deck);
+    deckEditor.originalId = deck.id;
+    setDeckDirty(false);
+    renderDecksScreen();
+  }
+
+  function createNewDeckDraft() {
+    if (localDecks.length >= DECK_MAX_COUNT) {
+      showToast("20 jeux personnalisés au maximum.");
+      return;
+    }
+    if (!confirmDiscardDeckChanges()) return;
+    deckEditor.deck = { id: newDeckId(), name: "Nouveau jeu", cards: {} };
+    deckEditor.originalId = null;
+    setDeckDirty(true);
+    renderDecksScreen();
+    const nameInput = document.getElementById("deck-name-input");
+    if (nameInput) {
+      nameInput.focus();
+      nameInput.select();
+    }
+  }
+
+  function saveCurrentDeck() {
+    const draft = deckEditor.deck;
+    if (!draft) return;
+    const name = (draft.name || "").trim().slice(0, DECK_MAX_NAME);
+    if (!name) {
+      showToast("Donne un nom au jeu.");
+      return;
+    }
+    const cards = {};
+    Object.keys(draft.cards || {}).forEach(cardId => {
+      if (!VALID_CARD_IDS.has(cardId)) return;
+      const entry = draft.cards[cardId] || {};
+      const cardName = typeof entry.name === "string"
+        ? entry.name.trim().slice(0, DECK_MAX_CARD_NAME) : "";
+      const image = typeof entry.image === "string" && entry.image ? entry.image : "";
+      if (!cardName && !image) return;
+      cards[cardId] = image ? { name: cardName, image } : { name: cardName };
+    });
+    if (!Object.keys(cards).length) {
+      showToast("Personnalise au moins une carte (nom ou image).");
+      return;
+    }
+    const saved = { id: draft.id, name, cards };
+    const exists = localDecks.some(deck => deck.id === saved.id);
+    const next = exists
+      ? localDecks.map(deck => (deck.id === saved.id ? saved : deck))
+      : [...localDecks, saved];
+    if (!persistLocalDecks(next)) return;
+    deckEditor.deck = cloneDeck(saved);
+    deckEditor.originalId = saved.id;
+    setDeckDirty(false);
+    renderDecksScreen();
+    maybePushDecksToRoom(lastLobbyState);
+    showToast("Jeu enregistré.");
+  }
+
+  function deleteCurrentDeck() {
+    const draft = deckEditor.deck;
+    if (!draft) return;
+    const label = draft.name || "ce jeu";
+    if (!window.confirm("Supprimer le jeu « " + label + " » ?")) return;
+    const exists = localDecks.some(item => item.id === draft.id);
+    if (exists) {
+      const next = localDecks.filter(item => item.id !== draft.id);
+      if (!persistLocalDecks(next)) return;
+    }
+    deckEditor.deck = null;
+    deckEditor.originalId = null;
+    setDeckDirty(false);
+    if (localDecks.length) {
+      deckEditor.deck = cloneDeck(localDecks[0]);
+      deckEditor.originalId = localDecks[0].id;
+    }
+    renderDecksScreen();
+    maybePushDecksToRoom(lastLobbyState);
+  }
+
+  function renderDecksScreen() {
+    renderDeckList();
+    renderDeckEditor();
+  }
+
+  function renderDeckList() {
+    const list = document.getElementById("deck-list");
+    if (!list) return;
+    list.innerHTML = "";
+    if (!localDecks.length) {
+      const empty = document.createElement("p");
+      empty.className = "deck-list-empty";
+      empty.textContent = "Aucun jeu enregistré.";
+      list.appendChild(empty);
+    }
+    localDecks.forEach(deck => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const active = !!(deckEditor.deck && deckEditor.deck.id === deck.id);
+      btn.className = "deck-list-item" + (active ? " active" : "");
+      const nameEl = document.createElement("span");
+      nameEl.className = "deck-list-item-name";
+      nameEl.textContent = deck.name;
+      const metaEl = document.createElement("span");
+      metaEl.className = "deck-list-item-meta";
+      const count = Object.keys(deck.cards || {}).length;
+      metaEl.textContent = count + (count === 1 ? " carte personnalisée" : " cartes personnalisées");
+      btn.append(nameEl, metaEl);
+      btn.addEventListener("click", () => selectLocalDeck(deck.id));
+      list.appendChild(btn);
+    });
+  }
+
+  function renderDeckEditor() {
+    const empty = document.getElementById("deck-editor-empty");
+    const body = document.getElementById("deck-editor-body");
+    const grid = document.getElementById("deck-cards-grid");
+    const nameInput = document.getElementById("deck-name-input");
+    if (!empty || !body || !grid || !nameInput) return;
+    const deck = deckEditor.deck;
+    if (!deck) {
+      setDeckDirty(false);
+      empty.classList.remove("hidden");
+      body.classList.add("hidden");
+      grid.innerHTML = "";
+      return;
+    }
+    empty.classList.add("hidden");
+    body.classList.remove("hidden");
+    nameInput.value = deck.name || "";
+    setDeckDirty(deckEditor.dirty);
+    grid.innerHTML = "";
+    DECK_SUITS.forEach(suit => {
+      DECK_RANKS.forEach(rank => {
+        grid.appendChild(buildDeckCardCell(suit, rank, deck));
+      });
+    });
+  }
+
+  function buildDeckCardCell(suit, rank, draft) {
+    const cardId = rank.key + "_" + suit.key;
+    const card = {
+      id: cardId,
+      rank: rank.short,
+      suit: suit.key,
+      symbol: suit.symbol,
+      color: suit.color,
+    };
+    const cell = document.createElement("div");
+    cell.className = "deck-card-editor";
+    const previewSlot = document.createElement("div");
+    previewSlot.className = "deck-card-preview-slot";
+    const preview = cardEl(card, "deck-preview", draft);
+    previewSlot.appendChild(preview);
+    const original = document.createElement("div");
+    original.className = "deck-card-original";
+    original.textContent = rank.label + " " + suit.symbol + " · " + suit.label;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.maxLength = DECK_MAX_CARD_NAME;
+    input.placeholder = "Nom personnalisé";
+    input.value = (draft.cards && draft.cards[cardId] && draft.cards[cardId].name) || "";
+    input.setAttribute("aria-label",
+      "Nom personnalisé pour " + rank.label + " de " + suit.label);
+    const actions = document.createElement("div");
+    actions.className = "deck-card-actions";
+    const fileInput = document.createElement("input");
+    fileInput.type = "file";
+    fileInput.accept = "image/*";
+    fileInput.className = "deck-card-file-input";
+    const imgBtn = document.createElement("button");
+    imgBtn.type = "button";
+    imgBtn.className = "btn deck-image-btn";
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "btn deck-image-remove";
+    removeBtn.textContent = "Retirer l'image";
+
+    const syncButtons = () => {
+      const entry = draft.cards ? draft.cards[cardId] : null;
+      const hasImage = !!(entry && entry.image);
+      imgBtn.textContent = hasImage ? "Changer l'image" : "Ajouter une image";
+      removeBtn.classList.toggle("hidden", !hasImage);
+    };
+    const updateEntry = mutate => {
+      if (!draft.cards) draft.cards = {};
+      const current = draft.cards[cardId]
+        ? { ...draft.cards[cardId] } : { name: "" };
+      mutate(current);
+      if (typeof current.name !== "string") current.name = "";
+      current.name = current.name.slice(0, DECK_MAX_CARD_NAME);
+      const hasName = current.name.trim().length > 0;
+      if (!hasName && !current.image) {
+        delete draft.cards[cardId];
+      } else {
+        const stored = { name: current.name };
+        if (current.image) stored.image = current.image;
+        draft.cards[cardId] = stored;
+      }
+      applyCardFace(preview, card, draft);
+      syncButtons();
+      setDeckDirty(true);
+    };
+
+    input.addEventListener("input", () => {
+      updateEntry(entry => { entry.name = input.value; });
+    });
+    imgBtn.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files && fileInput.files[0];
+      fileInput.value = "";
+      if (!file) return;
+      try {
+        const dataUrl = await imageFileToDataUrl(file);
+        if (!deckEditor.deck || deckEditor.deck !== draft) return;
+        updateEntry(entry => { entry.image = dataUrl; });
+      } catch (err) {
+        showToast(err && err.message ? err.message : "Image illisible ou trop volumineuse.");
+      }
+    });
+    removeBtn.addEventListener("click", () => {
+      updateEntry(entry => { delete entry.image; });
+    });
+    actions.append(fileInput, imgBtn, removeBtn);
+    cell.append(previewSlot, original, input, actions);
+    syncButtons();
+    return cell;
+  }
+
+  function imageFileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type || !file.type.startsWith("image/")) {
+        reject(new Error("Choisis un fichier image."));
+        return;
+      }
+      if (file.size > 8 * 1024 * 1024) {
+        reject(new Error("Image trop volumineuse (8 Mo maximum)."));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Impossible de lire l'image."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Image illisible."));
+        img.onload = () => {
+          const draw = size => {
+            const canvas = document.createElement("canvas");
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return null;
+            ctx.fillStyle = "#f7f1e3";
+            ctx.fillRect(0, 0, size, size);
+            const iw = img.naturalWidth || size;
+            const ih = img.naturalHeight || size;
+            const scale = Math.max(size / iw, size / ih);
+            const w = iw * scale;
+            const h = ih * scale;
+            ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+            return canvas;
+          };
+          let canvas = draw(96);
+          if (!canvas) {
+            reject(new Error("Canvas indisponible pour traiter l'image."));
+            return;
+          }
+          let quality = 0.82;
+          let dataUrl = canvas.toDataURL("image/jpeg", quality);
+          while (dataUrl.length > DECK_MAX_IMAGE_CHARS && quality > 0.42) {
+            quality -= 0.1;
+            dataUrl = canvas.toDataURL("image/jpeg", quality);
+          }
+          if (dataUrl.length > DECK_MAX_IMAGE_CHARS) {
+            canvas = draw(64);
+            if (canvas) dataUrl = canvas.toDataURL("image/jpeg", 0.62);
+          }
+          if (!dataUrl.startsWith("data:image/jpeg;base64,")
+              || dataUrl.length > DECK_MAX_IMAGE_CHARS) {
+            reject(new Error("Image trop lourde une fois compressée."));
+            return;
+          }
+          resolve(dataUrl);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  const deckNameInput = document.getElementById("deck-name-input");
+  if (deckNameInput) {
+    deckNameInput.addEventListener("input", () => {
+      if (!deckEditor.deck) return;
+      deckEditor.deck.name = deckNameInput.value.slice(0, DECK_MAX_NAME);
+      setDeckDirty(true);
+    });
+  }
+  const deckSaveBtn = document.getElementById("btn-deck-save");
+  if (deckSaveBtn) deckSaveBtn.addEventListener("click", saveCurrentDeck);
+  const deckDeleteBtn = document.getElementById("btn-deck-delete");
+  if (deckDeleteBtn) deckDeleteBtn.addEventListener("click", deleteCurrentDeck);
+  const deckNewBtn = document.getElementById("btn-deck-new");
+  if (deckNewBtn) deckNewBtn.addEventListener("click", createNewDeckDraft);
+  const decksBackBtn = document.getElementById("btn-decks-back");
+  if (decksBackBtn) {
+    decksBackBtn.addEventListener("click", () => {
+      if (!confirmDiscardDeckChanges()) return;
+      setDeckDirty(false);
+      if (deckReturnScreen === "screen-lobby" && roomCode) {
+        showScreen("screen-lobby");
+        maybePushDecksToRoom(lastLobbyState);
+        socket.emit("request_state", { code: roomCode });
+      } else {
+        showScreen("screen-home");
+      }
+    });
+  }
+  window.addEventListener("beforeunload", event => {
+    if (!deckEditor.dirty) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+
+  // ------------------------------------------------------------------
   // Écran de jeu
   // ------------------------------------------------------------------
   function nameOf(state, seat) {
@@ -861,13 +1429,88 @@
     return span;
   }
 
-  function cardEl(card, extraClasses) {
+  function customCardEntry(card, deck) {
+    if (!deck || !card || !deck.cards || typeof deck.cards !== "object") return null;
+    const entry = deck.cards[card.id];
+    if (!entry || typeof entry !== "object") return null;
+    const name = typeof entry.name === "string" ? entry.name : "";
+    const image = typeof entry.image === "string" ? entry.image : "";
+    if (!name.trim() && !image) return null;
+    return { name, image };
+  }
+
+  function hashFaceString(str) {
+    let hash = 5381;
+    for (let i = 0; i < str.length; i++) {
+      hash = ((hash << 5) + hash + str.charCodeAt(i)) | 0;
+    }
+    return (hash >>> 0).toString(36) + ":" + str.length;
+  }
+
+  function cardFaceKey(card, deck) {
+    const entry = customCardEntry(card, deck);
+    if (!entry) return "normal";
+    return (entry.image ? hashFaceString(entry.image) : "") + "|" + entry.name;
+  }
+
+  // Une carte personnalisée remplace le rang et la couleur par un nom et
+  // éventuellement une image, toujours dans les mêmes emplacements fixes.
+  function applyCardFace(el, card, deck) {
+    const entry = customCardEntry(card, deck);
+    el.classList.toggle("custom-face", !!entry);
+    el.classList.toggle("has-custom-image", !!(entry && entry.image));
+    const key = cardFaceKey(card, deck);
+    if (el.dataset.faceKey === key) return;
+    el.dataset.faceKey = key;
+    el.replaceChildren();
+    if (!entry) {
+      const rank = document.createElement("div");
+      rank.className = "pc-rank";
+      rank.textContent = card.rank;
+      const suit = document.createElement("div");
+      suit.className = "pc-suit";
+      suit.textContent = card.symbol;
+      el.append(rank, suit);
+      return;
+    }
+    const face = document.createElement("div");
+    face.className = "pc-custom-face";
+    const imgBox = document.createElement("div");
+    imgBox.className = "pc-custom-img-box";
+    if (entry.image) {
+      const img = document.createElement("img");
+      img.className = "pc-custom-img";
+      img.src = entry.image;
+      img.alt = "";
+      img.draggable = false;
+      imgBox.appendChild(img);
+    }
+    const nameEl = document.createElement("div");
+    nameEl.className = "pc-custom-name";
+    const nameText = document.createElement("span");
+    nameText.className = "pc-custom-name-text";
+    nameText.textContent = entry.name;
+    nameEl.appendChild(nameText);
+    face.append(imgBox, nameEl);
+    el.appendChild(face);
+  }
+
+  function cardEl(card, extraClasses, deckOverride) {
     const div = document.createElement("div");
     div.className = "playing-card " + card.color + (extraClasses ? " " + extraClasses : "");
-    div.innerHTML =
-      '<div class="pc-rank">' + card.rank + "</div>" +
-      '<div class="pc-suit">' + card.symbol + "</div>";
+    const deck = deckOverride === undefined ? activeDeck : deckOverride;
+    applyCardFace(div, card, deck);
     return div;
+  }
+
+  function gameDeckForState(state) {
+    if (!state || !state.training_mode || !state.training_deck_id) return null;
+    return roomDecks.find(deck => deck && deck.id === state.training_deck_id) || null;
+  }
+
+  function cardDisplayLabel(card, fallback) {
+    const entry = customCardEntry(card, activeDeck);
+    return entry && entry.name ? entry.name : fallback;
   }
 
   function claimVisible(state) {
@@ -924,6 +1567,7 @@
 
   function renderGame(state) {
     lastRenderedState = state;
+    activeDeck = gameDeckForState(state);
     // Quand la donne suivante demarre (tous les sieges prets), fermer toute
     // vue de consultation des mains/plis encore ouverte pour laisser la place
     // a la nouvelle donne.
@@ -1279,12 +1923,13 @@
     const collecting = !current.length && plays.length === 4;
     const winner = state.last_completed_trick_winner_seat;
     const key = state.donne_number + ":" + plays.map(p => p.seat + ":" + p.card.id).join(",");
+    const deckKey = deckRenderVersion + ":" + (activeDeck ? activeDeck.id : "");
     const cards = [];
 
     for (let seat = 0; seat < 4; seat++) {
       const slot = document.getElementById("trick-slot-" + seat);
       const play = plays.find(p => p.seat === seat);
-      const cardKey = play ? state.donne_number + ":" + play.card.id : null;
+      const cardKey = play ? state.donne_number + ":" + play.card.id + ":" + deckKey : null;
       let card = slot.firstElementChild;
       // Ne pas recréer le pli ni relancer sa pause sur une diffusion identique.
       if (!play || !card || card.dataset.playedKey !== cardKey) {
@@ -1657,6 +2302,7 @@
       el.dataset.cardId = card.id;
       el.className = "playing-card " + card.color + (cls ? " " + cls : "") +
         (bestCards && bestCards.has(card.id) ? " best-hint" : "");
+      applyCardFace(el, card, activeDeck);
       const off = i - center;
       el.style.setProperty("--r", (off * 7).toFixed(1) + "deg");
       el.style.setProperty("--y", (Math.abs(off) * Math.abs(off) * 2.2).toFixed(1) + "px");
@@ -1913,7 +2559,7 @@
           (suit === c.suit || c.suit === "TOUT_ATOUT" ? ' review-trump' : '') + '">' +
           '<span class="review-symbol" title="' + suit + '">' + symbols[suit] + '</span>' +
           '<span class="review-ranks">' +
-          (cards.length ? cards.map(card => '<span>' + escapeHtml(ranks[card.rank] || card.rank) + '</span>').join("")
+          (cards.length ? cards.map(card => '<span>' + escapeHtml(cardDisplayLabel(card, ranks[card.rank] || card.rank)) + '</span>').join("")
             : '<span class="review-void">—</span>') + '</span></div>';
       }).join("");
       const panel = '<section class="review-hand" data-position="' + ((seat - viewer + 4) % 4) +
@@ -1928,7 +2574,7 @@
         (seat === currentTrick.winner ? ' review-winning' : '') +
         '" data-position="' + ((seat - viewer + 4) % 4) +
         '" title="' + escapeHtml(nameOf(state, seat)) + '"><small>' + (index + 1) +
-        '</small><b>' + escapeHtml(ranks[card.rank] || card.rank) + '</b><span>' + card.symbol + '</span></div>'
+        '</small><b>' + escapeHtml(cardDisplayLabel(card, ranks[card.rank] || card.rank)) + '</b><span>' + card.symbol + '</span></div>'
       ).join("") + (tablePlays.length ? '' : '<small>Pli suivant pour voir<br>les cartes jouées</small>') + '</div>';
     const table = document.getElementById("hand-review-table");
     table.classList.add("review-replaying");

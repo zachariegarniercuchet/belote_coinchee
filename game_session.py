@@ -449,6 +449,10 @@ class GameSession:
             self.move_time_limit = int(room.move_time_limit or 0)
             self.total_time_limit = int(room.total_time_limit or 0)
             self.training_mode = bool(room.training_mode)
+            # Jeu de cartes personnalisé figé au démarrage, uniquement en
+            # mode entraînement ; sinon les cartes normales sont utilisées.
+            self.training_deck = (room.training_deck_snapshot()
+                                  if self.training_mode else None)
         if self.total_time_limit:
             self._clocks = {p: float(self.total_time_limit) for p in PLAYER_SEATS}
         if bot_ids:
@@ -1418,6 +1422,7 @@ class GameSession:
             "donne_number": ctx.donne_number,
             "target_score": self.game.target_score,
             "training_mode": self.training_mode,
+            "training_deck_id": self.training_deck["id"] if self.training_deck else None,
             "cumulative_scores": {
                 "0": self.game.cumulative_scores.get(0, 0),
                 "1": self.game.cumulative_scores.get(1, 0),
