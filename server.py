@@ -587,6 +587,17 @@ def on_set_training_deck(data):
     _emit_lobby_update(room)
 
 
+@socketio.on("set_training_deck_hints")
+def on_set_training_deck_hints(data):
+    """Le salon affiche ou masque couleur/valeur sur les cartes personnalisées."""
+    room = rooms.get((data or {}).get("code"))
+    if not room:
+        return
+    if room.set_training_deck_hints((data or {}).get("training_deck_hints")):
+        room.touch()
+    _emit_lobby_update(room)
+
+
 @socketio.on("set_time_control")
 def on_set_time_control(data):
     """Le lobby choisit l'échiquier de temps : temps par coup et temps total."""

@@ -179,6 +179,7 @@
   let deckRenderVersion = 0;
   let lastDeckPushKey = null;
   let activeDeck = null;
+  let activeDeckHints = false;
 
   // Bulles d'annonce (enchères / coinche) : elles restent affichées tant que
   // dure la phase d'enchères (la nouvelle annonce d'un joueur remplace la
@@ -549,6 +550,16 @@
       });
     });
   }
+  const trainingDeckHintsToggle = document.getElementById("training-deck-hints");
+  if (trainingDeckHintsToggle) {
+    trainingDeckHintsToggle.addEventListener("change", () => {
+      if (!roomCode) return;
+      socket.emit("set_training_deck_hints", {
+        code: roomCode,
+        training_deck_hints: !!trainingDeckHintsToggle.checked,
+      });
+    });
+  }
   const manageDecksBtn = document.getElementById("btn-manage-decks");
   if (manageDecksBtn) {
     manageDecksBtn.addEventListener("click", () => openDecksScreen("screen-lobby"));
@@ -561,12 +572,17 @@
   function renderTrainingDeckRow(state) {
     const row = document.getElementById("training-deck-row");
     const select = document.getElementById("training-deck");
+    const hints = document.getElementById("training-deck-hints");
     const hint = document.getElementById("training-deck-hint");
     const manage = document.getElementById("btn-manage-decks");
     if (!row || !select) return;
     const trainingOn = !!state.training_mode;
     row.classList.toggle("hidden", !trainingOn);
     if (!trainingOn) return;
+    if (hints) {
+      hints.checked = !!state.training_deck_hints;
+      hints.disabled = !!state.game_in_progress;
+    }
     const decks = Array.isArray(state.training_decks) ? state.training_decks : [];
     const selected = state.training_deck_id || "";
     const optionsKey = decks.map(deck => deck.id + ":" + deck.name).join("|");
@@ -797,6 +813,8 @@
   function resetGameView() {
     clearRedealAnimation();
     resetBeloteBubbles();
+    activeDeck = null;
+    activeDeckHints = false;
     lastStateGameId = null;
     lastStateSeq = -1;
     recapState = null;
@@ -1635,19 +1653,24 @@
     return (hash >>> 0).toString(36) + ":" + str.length;
   }
 
-  function cardFaceKey(card, deck) {
+  function cardFaceKey(card, deck, showHints) {
     const entry = customCardEntry(card, deck);
     if (!entry) return "normal";
-    return (entry.image ? hashFaceString(entry.image) : "") + "|" + entry.name;
+    return (entry.image ? hashFaceString(entry.image) : "") + "|" + entry.name +
+      (showHints ? "|hint" : "|plain");
   }
 
   // Une carte personnalisée remplace le rang et la couleur par un nom et
   // éventuellement une image, toujours dans les mêmes emplacements fixes.
-  function applyCardFace(el, card, deck) {
+  // L'aide du salon ajoute la couleur et la valeur d'origine dans les deux
+  // coins supérieurs, au-dessus de l'image.
+  function applyCardFace(el, card, deck, showHints) {
     const entry = customCardEntry(card, deck);
+    const hints = !!(entry && showHints);
     el.classList.toggle("custom-face", !!entry);
     el.classList.toggle("has-custom-image", !!(entry && entry.image));
-    const key = cardFaceKey(card, deck);
+    el.classList.toggle("custom-hints", hints);
+    const key = cardFaceKey(card, deck, hints);
     if (el.dataset.faceKey === key) return;
     el.dataset.faceKey = key;
     el.replaceChildren();
@@ -1680,14 +1703,26 @@
     nameText.textContent = entry.name;
     nameEl.appendChild(nameText);
     face.append(imgBox, nameEl);
+    if (hints) {
+      const hintText = card.rank + card.symbol;
+      const leftHint = document.createElement("span");
+      leftHint.className = "pc-custom-hint pc-custom-hint-left";
+      leftHint.textContent = hintText;
+      const rightHint = document.createElement("span");
+      rightHint.className = "pc-custom-hint pc-custom-hint-right";
+      rightHint.textContent = hintText;
+      rightHint.setAttribute("aria-hidden", "true");
+      face.append(leftHint, rightHint);
+    }
     el.appendChild(face);
   }
 
   function cardEl(card, extraClasses, deckOverride) {
     const div = document.createElement("div");
     div.className = "playing-card " + card.color + (extraClasses ? " " + extraClasses : "");
-    const deck = deckOverride === undefined ? activeDeck : deckOverride;
-    applyCardFace(div, card, deck);
+    const hasDeckOverride = deckOverride !== undefined;
+    const deck = hasDeckOverride ? deckOverride : activeDeck;
+    applyCardFace(div, card, deck, hasDeckOverride ? false : activeDeckHints);
     return div;
   }
 
@@ -1756,6 +1791,7 @@
   function renderGame(state) {
     lastRenderedState = state;
     activeDeck = gameDeckForState(state);
+    activeDeckHints = !!(activeDeck && state.training_deck_hints);
     // Quand la donne suivante demarre (tous les sieges prets), fermer toute
     // vue de consultation des mains/plis encore ouverte pour laisser la place
     // a la nouvelle donne.
@@ -2111,7 +2147,8 @@
     const collecting = !current.length && plays.length === 4;
     const winner = state.last_completed_trick_winner_seat;
     const key = state.donne_number + ":" + plays.map(p => p.seat + ":" + p.card.id).join(",");
-    const deckKey = deckRenderVersion + ":" + (activeDeck ? activeDeck.id : "");
+    const deckKey = deckRenderVersion + ":" + (activeDeck ? activeDeck.id : "") +
+      ":" + (activeDeckHints ? "hints" : "plain");
     const cards = [];
 
     for (let seat = 0; seat < 4; seat++) {
@@ -2490,7 +2527,7 @@
       el.dataset.cardId = card.id;
       el.className = "playing-card " + card.color + (cls ? " " + cls : "") +
         (bestCards && bestCards.has(card.id) ? " best-hint" : "");
-      applyCardFace(el, card, activeDeck);
+      applyCardFace(el, card, activeDeck, activeDeckHints);
       const off = i - center;
       el.style.setProperty("--r", (off * 7).toFixed(1) + "deg");
       el.style.setProperty("--y", (Math.abs(off) * Math.abs(off) * 2.2).toFixed(1) + "px");

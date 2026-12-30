@@ -258,7 +258,7 @@ Tests de l'automatisme web (avec les dépendances de `requirements.txt`) :
 - Les événements principaux sont `create_room` (avec `visibility`),
   `join_lobby`, `take_seat`, `leave_seat`, `set_bot`, `set_target_score`,
   `set_time_control`, `set_training_mode`, `set_training_decks`,
-  `set_training_deck`, `start_game`, `bid_choice`, `play_card`,
+  `set_training_deck`, `set_training_deck_hints`, `start_game`, `bid_choice`, `play_card`,
   `request_state`, `dismiss_recap`, `replay_deal`, `new_game`, `list_public_rooms` et
   `request_takeover`. Les clients reçoivent notamment `lobby_update`,
   `state_update`, `training_deck_update`, `public_rooms` et `error_message`.
@@ -877,23 +877,31 @@ passe par `applyCardFace` : un visuel `.pc-custom-face` avec emplacement
 d'image fixe `.pc-custom-img-box` et emplacement de nom fixe
 `.pc-custom-name` (même taille et position sur toutes les cartes, même sans
 image ou sans nom) ; la consultation des mains et des plis reprend le nom
-personnalisé à la place du rang.
+personnalisé à la place du rang. L'aide partagée du salon
+`training_deck_hints` (`#training-deck-hints`, événement
+`set_training_deck_hints`, verrouillée en partie) ajoute sur chaque carte
+personnalisée la couleur et la valeur d'origine dans les deux coins
+supérieurs (`.pc-custom-hint-left`/`-right`), au-dessus de l'image, pour
+apprendre puis masquer les indices. `GameSession` fige ce réglage dans
+`training_deck_hints` et l'expose dans `_build_common()`.
 
 Dans un salon, le créateur est propriétaire (`Room.owner_sid`/`owner_token`,
 `token` de `create_room`, repris par `claim_owner` à la reconnexion avec le
 même jeton d'onglet) : seul lui peut téléverser ses jeux locaux via
 `set_training_decks` (le client propriétaire les pousse automatiquement quand
 le mode entraînement est actif). `lobby_state` ne porte que le résumé
-`training_decks` (`id`, `name`), `training_deck_id` et `is_owner` ; les jeux
+`training_decks` (`id`, `name`), `training_deck_id`, `training_deck_hints` et
+`is_owner` ; les jeux
 complets (images comprises) voyagent séparément dans `training_deck_update`
 (après `join_lobby`, `request_state`, téléversement ou modification). Le
 sélecteur `#training-deck` du salon (visible en mode entraînement) propose
 « Normal » (défaut) et les jeux du propriétaire ; tout membre peut choisir
-via `set_training_deck`. Téléversement et choix sont verrouillés pendant une
-partie et retirer le jeu sélectionné ramène le salon sur « Normal ».
-`GameSession` fige le jeu sélectionné au démarrage uniquement en mode
-entraînement (`training_deck`) et n'expose que `training_deck_id` dans
-`_build_common()` ; les cartes reçues ne sont jamais dans l'état de jeu.
+via `set_training_deck`. Téléversement, choix et aide couleur/valeur sont
+verrouillés pendant une partie et retirer le jeu sélectionné ramène le salon
+sur « Normal ». `GameSession` fige le jeu sélectionné au démarrage uniquement
+en mode entraînement (`training_deck`) et n'expose que `training_deck_id` et
+`training_deck_hints` dans `_build_common()` ; les cartes reçues ne sont
+jamais dans l'état de jeu.
 
 En mode entraînement, les récapitulatifs intermédiaire et final proposent
 **Rejouer la manche** aux joueurs humains (`#btn-replay-deal`, événement

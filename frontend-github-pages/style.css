@@ -2281,6 +2281,7 @@ button.training-quiz-option:focus-visible { outline: 2px solid var(--gold-light)
   color: var(--ink);
 }
 .playing-card.custom-face .pc-custom-face {
+  position: relative;
   width: 100%;
   height: 100%;
   display: flex;
@@ -2324,6 +2325,27 @@ button.training-quiz-option:focus-visible { outline: 2px solid var(--gold-light)
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+.playing-card.custom-face .pc-custom-hint {
+  position: absolute;
+  top: 2%;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: .08em .18em;
+  border: 1px solid rgba(36,26,18,.18);
+  border-radius: .35em;
+  background: rgba(255,253,246,.94);
+  box-shadow: 0 1px 3px rgba(0,0,0,.3);
+  font-size: clamp(5px, 20cqw, 15px);
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+}
+.playing-card.custom-face .pc-custom-hint-left { left: 2%; }
+.playing-card.custom-face .pc-custom-hint-right { right: 2%; }
+.playing-card.custom-face.red .pc-custom-hint { color: var(--red); }
+.playing-card.custom-face.black .pc-custom-hint { color: var(--black); }
 .playing-card.deck-preview {
   --card-w: 64px;
   --card-h: calc(var(--card-w) * 1.44);

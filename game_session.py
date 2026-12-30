@@ -453,6 +453,8 @@ class GameSession:
             # mode entraînement ; sinon les cartes normales sont utilisées.
             self.training_deck = (room.training_deck_snapshot()
                                   if self.training_mode else None)
+            self.training_deck_hints = bool(
+                self.training_deck and room.training_deck_hints)
         if self.total_time_limit:
             self._clocks = {p: float(self.total_time_limit) for p in PLAYER_SEATS}
         if bot_ids:
@@ -1423,6 +1425,7 @@ class GameSession:
             "target_score": self.game.target_score,
             "training_mode": self.training_mode,
             "training_deck_id": self.training_deck["id"] if self.training_deck else None,
+            "training_deck_hints": self.training_deck_hints,
             "cumulative_scores": {
                 "0": self.game.cumulative_scores.get(0, 0),
                 "1": self.game.cumulative_scores.get(1, 0),

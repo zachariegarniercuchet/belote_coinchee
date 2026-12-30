@@ -177,6 +177,9 @@ class Room:
         # avec les autres membres. Le sélecteur vaut None pour « Normal ».
         self.training_decks: list[dict] = []
         self.training_deck_id: str | None = None
+        # Aide visuelle partagée du salon : afficher la couleur et la valeur
+        # d'origine dans les coins des cartes personnalisées.
+        self.training_deck_hints = False
         # Échiquier de temps choisi dans le salon, en secondes (0 = illimité).
         # Décompté uniquement pendant la réflexion des joueurs humains.
         self.move_time_limit = 0
@@ -321,6 +324,20 @@ class Room:
             if normalized not in {deck["id"] for deck in self.training_decks}:
                 return False
             self.training_deck_id = normalized
+            return True
+
+    def set_training_deck_hints(self, value) -> bool:
+        """Affiche ou masque les indices couleur/valeur des cartes personnalisées."""
+        if isinstance(value, bool):
+            enabled = value
+        elif value in (0, 1):
+            enabled = bool(value)
+        else:
+            return False
+        with self.lock:
+            if self.game_session is not None and not self.game_session.finished:
+                return False  # partie en cours : réglages verrouillés
+            self.training_deck_hints = enabled
             return True
 
     def training_deck_snapshot(self) -> dict | None:
@@ -470,6 +487,7 @@ class Room:
                     for deck in self.training_decks
                 ],
                 "training_deck_id": self.training_deck_id,
+                "training_deck_hints": self.training_deck_hints,
                 "is_owner": viewer_sid is not None and self.owner_sid == viewer_sid,
                 "move_time_limit": self.move_time_limit,
                 "total_time_limit": self.total_time_limit,

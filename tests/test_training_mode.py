@@ -234,7 +234,20 @@ class TrainingDeckTests(unittest.TestCase):
                 self.assertEqual(lobby["training_deck_id"], "deck-1")
                 self.events(owner)
 
-                # Partie en cours : téléversement et sélection verrouillés.
+                # Aide couleur/valeur : réglage partagé, valeur invalide ignorée.
+                guest.emit("set_training_deck_hints", {
+                    "code": code, "training_deck_hints": True,
+                })
+                lobby = self.latest(self.events(guest), "lobby_update")
+                self.assertTrue(lobby["training_deck_hints"])
+                guest.emit("set_training_deck_hints", {
+                    "code": code, "training_deck_hints": "oui",
+                })
+                lobby = self.latest(self.events(guest), "lobby_update")
+                self.assertTrue(lobby["training_deck_hints"])
+                self.events(owner)
+
+                # Partie en cours : téléversement, sélection et aide verrouillés.
                 room = server.rooms.get(code)
                 room.game_session = SimpleNamespace(finished=False)
                 owner.emit("set_training_decks", {"code": code, "decks": []})
@@ -244,6 +257,11 @@ class TrainingDeckTests(unittest.TestCase):
                 owner.emit("set_training_deck", {"code": code, "deck_id": None})
                 self.events(owner)
                 self.assertEqual(room.training_deck_id, "deck-1")
+                owner.emit("set_training_deck_hints", {
+                    "code": code, "training_deck_hints": False,
+                })
+                self.events(owner)
+                self.assertTrue(room.training_deck_hints)
                 room.game_session = None
 
                 # Le propriétaire retrouve son rôle avec le même jeton d'onglet.
@@ -253,6 +271,7 @@ class TrainingDeckTests(unittest.TestCase):
                 })
                 rejoined = self.latest(self.events(reconnected), "lobby_joined")
                 self.assertTrue(rejoined["is_owner"])
+                self.assertTrue(rejoined["training_deck_hints"])
 
                 # Retirer le jeu sélectionné ramène le salon sur « Normal ».
                 reconnected.emit("set_training_decks", {"code": code, "decks": []})
@@ -272,6 +291,7 @@ class TrainingDeckTests(unittest.TestCase):
         room = seated_room("DECKS")
         room.establish_owner("sid-0", "jeton")
         room.training_mode = True
+        room.training_deck_hints = True
         self.assertTrue(room.set_training_decks([deck], actor_sid="sid-0"))
         self.assertFalse(room.set_training_decks([deck], actor_sid="sid-1"))
         self.assertTrue(room.set_training_deck("deck-1"))
@@ -286,8 +306,10 @@ class TrainingDeckTests(unittest.TestCase):
 
         session = GameSession(room, target_score=1000)
         self.assertEqual(session.training_deck["id"], "deck-1")
+        self.assertTrue(session.training_deck_hints)
         common = session._build_common()
         self.assertEqual(common["training_deck_id"], "deck-1")
+        self.assertTrue(common["training_deck_hints"])
         self.assertNotIn("training_decks", common)
         self.assertNotIn("Ilian", json.dumps(common))
         room.training_decks[0]["cards"]["VALET_TREFLE"]["name"] = "Modifié"
@@ -298,15 +320,21 @@ class TrainingDeckTests(unittest.TestCase):
         room.game_session = session
         self.assertFalse(room.set_training_decks([], actor_sid="sid-0"))
         self.assertFalse(room.set_training_deck(None))
+        self.assertFalse(room.set_training_deck_hints(False))
         self.assertEqual(room.training_deck_id, "deck-1")
+        self.assertTrue(room.training_deck_hints)
 
         other = seated_room("NORMAL")
         other.training_mode = False
+        other.training_deck_hints = True
         other.set_training_decks([deck])
         other.set_training_deck("deck-1")
         session_normal = GameSession(other, target_score=1000)
         self.assertIsNone(session_normal.training_deck)
-        self.assertIsNone(session_normal._build_common()["training_deck_id"])
+        self.assertFalse(session_normal.training_deck_hints)
+        normal_common = session_normal._build_common()
+        self.assertIsNone(normal_common["training_deck_id"])
+        self.assertFalse(normal_common["training_deck_hints"])
 
     def test_custom_deck_ui_and_face_hooks_exist_in_both_frontends(self):
         root = Path(__file__).resolve().parents[1]
@@ -315,7 +343,8 @@ class TrainingDeckTests(unittest.TestCase):
                 html = (base / "index.html").read_text(encoding="utf-8")
                 for marker in (
                     'id="btn-open-decks"', 'id="training-deck-row"',
-                    'id="training-deck"', 'id="btn-manage-decks"',
+                    'id="training-deck"', 'id="training-deck-hints"',
+                    'id="btn-manage-decks"',
                     'id="screen-decks"', 'id="deck-list"',
                     'id="deck-cards-grid"', 'id="btn-deck-save"',
                     'id="btn-deck-new"',
@@ -345,10 +374,14 @@ class TrainingDeckTests(unittest.TestCase):
                     "deleteCustomDeck",
                     'socket.emit("set_training_decks"',
                     'socket.emit("set_training_deck"',
+                    'socket.emit("set_training_deck_hints"',
                     'socket.on("training_deck_update"',
+                    "activeDeckHints",
                     '"custom-face"',
                     '"pc-custom-img-box"',
                     '"pc-custom-name"',
+                    '"pc-custom-hint pc-custom-hint-left"',
+                    '"pc-custom-hint pc-custom-hint-right"',
                 ):
                     self.assertIn(marker, source)
                 auth_source = (base / "auth.js").read_text(encoding="utf-8")
@@ -365,6 +398,8 @@ class TrainingDeckTests(unittest.TestCase):
                     ".header-menu", ".playing-card.custom-face",
                     ".pc-custom-face", ".pc-custom-img-box",
                     ".pc-custom-img", ".pc-custom-name",
+                    ".pc-custom-hint", ".pc-custom-hint-left",
+                    ".pc-custom-hint-right",
                     "#screen-decks", ".deck-cards-grid",
                 ):
                     self.assertIn(marker, css)
