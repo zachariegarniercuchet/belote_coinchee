@@ -2389,7 +2389,13 @@ button.training-quiz-option:focus-visible { outline: 2px solid var(--gold-light)
   max-width: 1200px;
   margin: 0 auto;
 }
-.decks-sidebar, .deck-editor {
+.decks-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.decks-sidebar-panel, .deck-editor, .deck-game-panel {
   min-width: 0;
   padding: 18px;
   border: 1px solid var(--wood-light);
@@ -2398,6 +2404,39 @@ button.training-quiz-option:focus-visible { outline: 2px solid var(--gold-light)
   box-shadow: 0 12px 30px rgba(0,0,0,.22);
 }
 .decks-sidebar h2 { margin: 0 0 6px; color: var(--gold-light); font-size: 16px; }
+.deck-games-panel { border-color: rgba(240,198,116,.3); }
+.deck-game-deck-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 10px;
+  color: rgba(247,241,227,.75);
+  font-size: 12px;
+}
+.deck-game-deck-field select { width: 100%; box-sizing: border-box; }
+.deck-game-buttons { display: flex; flex-direction: column; gap: 8px; }
+.deck-game-btn {
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(247,241,227,.18);
+  border-radius: 10px;
+  background: rgba(0,0,0,.2);
+  color: var(--cream);
+  font-size: 13px;
+  text-align: left;
+}
+.deck-game-btn:hover:not(:disabled) {
+  border-color: rgba(240,198,116,.55);
+  background: rgba(217,164,65,.12);
+}
+.deck-game-btn:disabled { opacity: .45; cursor: not-allowed; }
+.deck-games-message {
+  margin: 10px 0 0;
+  color: #f3b9b9;
+  font-size: 12px;
+  line-height: 1.4;
+}
 .decks-note {
   margin: 0 0 12px;
   color: rgba(247,241,227,.6);
@@ -2525,7 +2564,259 @@ button.training-quiz-option:focus-visible { outline: 2px solid var(--gold-light)
   background: rgba(240,139,139,.12);
   color: #f3b9b9;
 }
+
+/* Mini-jeux d'association de la page des decks. */
+.deck-game-panel { display: flex; flex-direction: column; gap: 14px; }
+.deck-game-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+#btn-game-back {
+  width: auto;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid rgba(247,241,227,.18);
+  background: transparent;
+  color: rgba(247,241,227,.82);
+  font-size: 12px;
+}
+.deck-game-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 13px;
+}
+.deck-game-title { color: var(--gold-light); font-weight: 800; }
+.deck-game-chip {
+  padding: 4px 9px;
+  border: 1px solid rgba(247,241,227,.12);
+  border-radius: 999px;
+  background: rgba(0,0,0,.25);
+  white-space: nowrap;
+}
+.deck-game-feedback {
+  min-height: 20px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+.deck-game-feedback.correct { color: #9be8b5; }
+.deck-game-feedback.wrong { color: #f3b9b9; }
+.deck-game-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 320px;
+}
+.mini-game-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.mini-game-prompt-card-wrap { display: flex; justify-content: center; }
+.mini-game-prompt-card {
+  --card-w: clamp(96px, 18vw, 140px);
+  --card-h: calc(var(--card-w) * 1.44);
+}
+.mini-game-prompt-card:not(.custom-face) .pc-rank {
+  font-size: clamp(24px, 5.5vw, 38px);
+}
+.mini-game-prompt-card:not(.custom-face) .pc-suit {
+  font-size: clamp(30px, 7vw, 48px);
+  margin-top: 4px;
+}
+.mini-game-label, .mini-game-instruction {
+  margin: 0;
+  color: rgba(247,241,227,.8);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.mini-game-name-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 220px;
+  max-width: 340px;
+}
+#mini-game-name-input { width: 100%; box-sizing: border-box; font-size: 16px; }
+#mini-game-name-input.is-wrong {
+  border-color: #f3b9b9;
+  box-shadow: 0 0 0 3px rgba(240,139,139,.22);
+}
+.mini-game-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 190px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid rgba(247,241,227,.16);
+  border-radius: 10px;
+  background: rgba(0,0,0,.25);
+}
+.mini-game-suggestion {
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cream);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.mini-game-suggestion:hover, .mini-game-suggestion.active {
+  background: rgba(217,164,65,.24);
+  color: var(--gold-light);
+}
+.mini-game-reverse {
+  display: grid;
+  grid-template-columns: minmax(160px, 220px) minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+  width: 100%;
+}
+.mini-game-reverse-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.mini-game-reverse-grid { display: flex; justify-content: center; min-width: 0; }
+.mini-deck-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  max-width: 340px;
+  margin: 0 auto;
+}
+.mini-deck-card-btn {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  line-height: 0;
+  cursor: pointer;
+}
+.mini-deck-card-btn:hover { border-color: rgba(240,198,116,.55); }
+.mini-deck-card-btn.is-wrong {
+  border-color: #f3b9b9;
+  box-shadow: 0 0 0 2px rgba(240,139,139,.35);
+}
+.mini-deck-grid .playing-card {
+  --card-w: 100%;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1.44;
+  border-radius: 5px;
+  box-shadow: 0 2px 6px rgba(0,0,0,.4);
+}
+.mini-deck-grid .playing-card .pc-rank { font-size: clamp(7px, 1.7vw, 12px); }
+.mini-deck-grid .playing-card .pc-suit {
+  font-size: clamp(10px, 2.3vw, 16px);
+  margin-top: 0;
+}
+.mini-game-duel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+}
+.mini-game-trump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 3px 8px rgba(0,0,0,.28);
+}
+.mini-game-trump.red strong { color: var(--red); }
+.mini-game-trump.black strong { color: var(--black); }
+.mini-game-duel-cards {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.mini-game-duel-btn {
+  margin: 0;
+  padding: 6px;
+  border: 3px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  cursor: pointer;
+  transition: border-color .15s, box-shadow .15s;
+}
+.mini-game-duel-btn:hover { border-color: rgba(240,198,116,.5); }
+.mini-game-duel-btn.is-correct {
+  border-color: #7fd8a6;
+  box-shadow: 0 0 16px rgba(127,216,166,.55);
+}
+.mini-game-duel-btn.is-wrong {
+  border-color: #f3b9b9;
+  box-shadow: 0 0 16px rgba(240,139,139,.55);
+}
+.mini-game-duel-cards.is-locked .mini-game-duel-btn { cursor: default; }
+.mini-game-duel-cards.is-locked .mini-game-duel-btn:hover { border-color: transparent; }
+.mini-game-duel-cards.is-locked .mini-game-duel-btn.is-correct:hover { border-color: #7fd8a6; }
+.mini-game-duel-cards.is-locked .mini-game-duel-btn.is-wrong:hover { border-color: #f3b9b9; }
+.mini-game-duel-card {
+  --card-w: clamp(82px, 16vw, 120px);
+  --card-h: calc(var(--card-w) * 1.44);
+}
+.mini-game-duel-card:not(.custom-face) .pc-rank {
+  font-size: clamp(22px, 5vw, 34px);
+}
+.mini-game-duel-card:not(.custom-face) .pc-suit {
+  font-size: clamp(26px, 6vw, 42px);
+  margin-top: 3px;
+}
+.deck-game-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 16px;
+  text-align: center;
+  border: 1px solid rgba(240,198,116,.3);
+  border-radius: 14px;
+  background: rgba(0,0,0,.2);
+}
+.deck-game-result h2 { margin: 0; color: var(--gold-light); font-size: 20px; }
+.deck-game-result p { margin: 0; color: var(--cream); font-size: 16px; font-weight: 700; }
+.deck-game-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.deck-game-result-actions .btn {
+  width: auto;
+  margin: 0;
+  padding: 10px 16px;
+  font-size: 14px;
+}
 @media (max-width: 760px) {
   #screen-decks { padding: max(16px, env(safe-area-inset-top)) 14px 32px; }
   .decks-layout { grid-template-columns: minmax(0, 1fr); }
+  .mini-game-reverse { grid-template-columns: minmax(0, 1fr); }
 }

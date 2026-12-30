@@ -885,6 +885,21 @@ gauche (`.pc-custom-hint`), au-dessus de l'image, pour apprendre puis
 masquer les indices. `GameSession` fige ce réglage dans
 `training_deck_hints` et l'expose dans `_build_common()`.
 
+La page `#screen-decks` présente ses panneaux « Mes decks » (liste, nouveau
+deck, éditeur) et « Mini-jeux » avec un sélecteur du deck enregistré à tester.
+Trois mini-jeux purement frontend durent 30 s (`MINI_GAME_SECONDS`) et
+affichent le score puis « Rejouer » / « Retour » : « Carte → nom » montre une
+carte normale et demande le nom personnalisé (suggestions dès la première
+lettre, `Entrée` valide la proposition, une erreur laisse la carte en place) ;
+« Carte perso → carte » montre une carte personnalisée et les 32 cartes
+normales à cliquer (une erreur laisse la carte en place) ; « Duel à l'atout »
+affiche un atout ♠/♥/♦/♣ et deux cartes en duel sans ambiguïté (même couleur
+ou atout contre non-atout, ordre belote, sans SA/TA), avec signal vert/rouge
+et passage à la question suivante même en cas d'erreur. Les réponses
+s'appuient sur les cartes du deck sélectionné (uniquement celles qui ont un
+nom pour le jeu 1, une personnalisation pour le jeu 2) ; le duel montre les
+faces de ce deck et le bilan ajoute les erreurs au score de réussites.
+
 Dans un salon, le créateur est propriétaire (`Room.owner_sid`/`owner_token`,
 `token` de `create_room`, repris par `claim_owner` à la reconnexion avec le
 même jeton d'onglet) : seul lui peut téléverser ses jeux locaux via

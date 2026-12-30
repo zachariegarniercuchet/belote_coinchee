@@ -226,10 +226,24 @@
   </header>
   <div class="decks-layout">
     <aside class="decks-sidebar">
-      <h2>Mes jeux</h2>
-      <p class="decks-note">Enregistrés dans ton compte connecté (ou dans ce navigateur en invité). Le créateur d'un salon d'entraînement les partage avec les autres joueurs.</p>
-      <div id="deck-list" class="deck-list"></div>
-      <button id="btn-deck-new" class="btn btn-primary" type="button">＋ Nouveau jeu</button>
+      <section class="decks-sidebar-panel" aria-labelledby="decks-list-title">
+        <h2 id="decks-list-title">Mes decks</h2>
+        <div id="deck-list" class="deck-list"></div>
+        <button id="btn-deck-new" class="btn btn-primary" type="button">＋ Nouveau deck</button>
+      </section>
+      <section class="decks-sidebar-panel deck-games-panel" id="deck-games-panel" aria-labelledby="deck-games-title">
+        <h2 id="deck-games-title">Mini-jeux</h2>
+        <p class="decks-note">30 secondes par manche. Choisis un deck puis un jeu.</p>
+        <label class="deck-game-deck-field" for="mini-game-deck">Deck utilisé
+          <select id="mini-game-deck"></select>
+        </label>
+        <div class="deck-game-buttons">
+          <button id="btn-game-names" class="btn deck-game-btn" type="button">1 · Carte → nom</button>
+          <button id="btn-game-reverse" class="btn deck-game-btn" type="button">2 · Carte perso → carte</button>
+          <button id="btn-game-duel" class="btn deck-game-btn" type="button">3 · Duel à l'atout</button>
+        </div>
+        <p id="deck-games-message" class="deck-games-message hidden"></p>
+      </section>
     </aside>
     <main class="deck-editor" id="deck-editor">
       <p id="deck-editor-empty" class="deck-editor-empty">Sélectionne un jeu ou crée-en un nouveau pour personnaliser les 32 cartes.</p>
@@ -246,6 +260,26 @@
         <div id="deck-cards-grid" class="deck-cards-grid"></div>
       </div>
     </main>
+    <div class="deck-game-panel hidden" id="deck-game-panel">
+      <div class="deck-game-head">
+        <button id="btn-game-back" class="btn" type="button">← Retour à l'éditeur</button>
+        <div class="deck-game-stats">
+          <span id="deck-game-title" class="deck-game-title"></span>
+          <span class="deck-game-chip">⏱ <b id="deck-game-timer">30</b> s</span>
+          <span id="deck-game-score" class="deck-game-chip"></span>
+        </div>
+      </div>
+      <p id="deck-game-feedback" class="deck-game-feedback" aria-live="polite"></p>
+      <div id="deck-game-stage" class="deck-game-stage"></div>
+      <div id="deck-game-result" class="deck-game-result hidden">
+        <h2 id="deck-game-result-title"></h2>
+        <p id="deck-game-result-score"></p>
+        <div class="deck-game-result-actions">
+          <button id="btn-game-retry" class="btn btn-primary" type="button">Rejouer</button>
+          <button id="btn-game-result-back" class="btn" type="button">Retour</button>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 

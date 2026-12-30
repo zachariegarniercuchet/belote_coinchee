@@ -347,7 +347,12 @@ class TrainingDeckTests(unittest.TestCase):
                     'id="btn-manage-decks"',
                     'id="screen-decks"', 'id="deck-list"',
                     'id="deck-cards-grid"', 'id="btn-deck-save"',
-                    'id="btn-deck-new"',
+                    'id="btn-deck-new"', 'Mes decks',
+                    'id="deck-games-panel"', 'id="mini-game-deck"',
+                    'id="btn-game-names"', 'id="btn-game-reverse"',
+                    'id="btn-game-duel"', 'id="deck-game-panel"',
+                    'id="deck-game-stage"', 'id="deck-game-result"',
+                    'id="btn-game-retry"', 'id="btn-game-result-back"',
                 ):
                     self.assertIn(marker, html)
                 header = html.split('<header class="site-header">', 1)[1].split(
@@ -369,6 +374,16 @@ class TrainingDeckTests(unittest.TestCase):
                     "function deleteCurrentDeck",
                     "function syncDecksWithCloud",
                     "function imageFileToDataUrl",
+                    "function renderMiniGameDeckSelect",
+                    "function startMiniGame",
+                    "function finishMiniGame",
+                    "function pickMiniDuel",
+                    "MINI_GAME_SECONDS = 30",
+                    "MINI_DUEL_DELAY",
+                    "mini-game-name-input",
+                    "mini-deck-grid",
+                    "is-correct",
+                    "is-wrong",
                     "listCustomDecks",
                     "saveCustomDeck",
                     "deleteCustomDeck",
@@ -399,6 +414,10 @@ class TrainingDeckTests(unittest.TestCase):
                     ".pc-custom-img", ".pc-custom-name",
                     ".pc-custom-hint",
                     "#screen-decks", ".deck-cards-grid",
+                    ".decks-sidebar-panel", ".deck-games-panel",
+                    ".deck-game-panel", ".mini-deck-grid",
+                    ".mini-game-prompt-card", ".mini-game-duel-card",
+                    ".deck-game-result",
                 ):
                     self.assertIn(marker, css)
         migration = (root / "supabase" / "migrations" /

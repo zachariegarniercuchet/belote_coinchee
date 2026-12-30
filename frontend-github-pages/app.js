@@ -153,6 +153,15 @@
   DECK_SUITS.forEach(suit => DECK_RANKS.forEach(rank => {
     VALID_CARD_IDS.add(rank.key + "_" + suit.key);
   }));
+  const MINI_GAME_SECONDS = 30;
+  const MINI_GAME_LABELS = {
+    names: "Carte → nom",
+    reverse: "Carte personnalisée → carte normale",
+    duel: "Duel à l'atout",
+  };
+  const MINI_DUEL_DELAY = 750;
+  const MINI_TRUMP_ORDER = ["VALET", "NEUF", "AS", "DIX", "ROI", "DAME", "HUIT", "SEPT"];
+  const MINI_NORMAL_ORDER = ["AS", "DIX", "ROI", "DAME", "VALET", "NEUF", "HUIT", "SEPT"];
   let localDecks = loadLocalDecks();
   let cloudDecksUserId = null;
   let cloudDecksSync = null;
@@ -166,6 +175,9 @@
   let lastDeckPushKey = null;
   let activeDeck = null;
   let activeDeckHints = false;
+  let miniGame = null;
+  let miniGameDeckId = null;
+  let miniGameSeq = 0;
 
   // Bulles d'annonce (enchères / coinche) : elles restent affichées tant que
   // dure la phase d'enchères (la nouvelle annonce d'un joueur remplace la
@@ -1224,6 +1236,7 @@
 
   function openDecksScreen(returnScreen) {
     deckReturnScreen = returnScreen === "screen-lobby" ? "screen-lobby" : "screen-home";
+    closeMiniGameView();
     if (!deckEditor.deck && localDecks.length) {
       deckEditor.deck = cloneDeck(localDecks[0]);
       deckEditor.originalId = localDecks[0].id;
@@ -1359,6 +1372,7 @@
   function renderDecksScreen() {
     renderDeckList();
     renderDeckEditor();
+    renderMiniGameDeckSelect();
   }
 
   function renderDeckList() {
@@ -1565,6 +1579,571 @@
     });
   }
 
+  // ------------------------------------------------------------------
+  // Mini-jeux de la page des decks (30 secondes par manche)
+  // ------------------------------------------------------------------
+  function miniCardFromIds(cardId) {
+    const value = String(cardId || "");
+    const cut = value.indexOf("_");
+    if (cut <= 0) return null;
+    const rankKey = value.slice(0, cut);
+    const suitKey = value.slice(cut + 1);
+    const rank = DECK_RANKS.find(item => item.key === rankKey);
+    const suit = DECK_SUITS.find(item => item.key === suitKey);
+    if (!rank || !suit) return null;
+    return {
+      id: value,
+      rank: rank.short,
+      suit: suit.key,
+      symbol: suit.symbol,
+      color: suit.color,
+    };
+  }
+
+  function miniAllCards() {
+    const cards = [];
+    DECK_SUITS.forEach(suit => {
+      DECK_RANKS.forEach(rank => {
+        cards.push(miniCardFromIds(rank.key + "_" + suit.key));
+      });
+    });
+    return cards.filter(Boolean);
+  }
+
+  function miniCardName(deck, card) {
+    const entry = customCardEntry(card, deck);
+    return entry && entry.name ? entry.name.trim() : "";
+  }
+
+  function miniNormalizeText(value) {
+    return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase("fr").trim();
+  }
+
+  function miniGameSelectedDeck() {
+    if (!localDecks.length) return null;
+    const chosen = localDecks.find(deck => deck.id === miniGameDeckId);
+    if (chosen) return chosen;
+    if (miniGameDeckId) miniGameDeckId = null;
+    const editingId = deckEditor.deck ? deckEditor.deck.id : null;
+    const editing = editingId ? localDecks.find(deck => deck.id === editingId) : null;
+    return editing || localDecks[0];
+  }
+
+  function miniGamePlural(count, singular, plural) {
+    return count + " " + (count > 1 ? plural : singular);
+  }
+
+  function renderMiniGameDeckSelect() {
+    const select = document.getElementById("mini-game-deck");
+    if (!select) return;
+    const current = miniGameSelectedDeck();
+    select.innerHTML = "";
+    if (!current) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = "Aucun deck";
+      select.appendChild(option);
+      select.disabled = true;
+    } else {
+      select.disabled = false;
+      localDecks.forEach(deck => {
+        const option = document.createElement("option");
+        option.value = deck.id;
+        option.textContent = deck.name;
+        select.appendChild(option);
+      });
+      select.value = current.id;
+    }
+    const cards = miniAllCards();
+    const named = current ? cards.filter(card => !!miniCardName(current, card)).length : 0;
+    const custom = current ? cards.filter(card => !!customCardEntry(card, current)).length : 0;
+    const namesBtn = document.getElementById("btn-game-names");
+    const reverseBtn = document.getElementById("btn-game-reverse");
+    const duelBtn = document.getElementById("btn-game-duel");
+    if (namesBtn) namesBtn.disabled = !current || !named;
+    if (reverseBtn) reverseBtn.disabled = !current || !custom;
+    if (duelBtn) duelBtn.disabled = !current;
+    const message = document.getElementById("deck-games-message");
+    if (!message) return;
+    const problems = [];
+    if (!current) problems.push("Enregistre un deck pour tester les mini-jeux.");
+    if (current && !named) problems.push("« Carte → nom » demande au moins un nom personnalisé.");
+    if (current && !custom) problems.push("« Carte perso → carte » demande au moins une carte personnalisée.");
+    message.textContent = problems.join(" ");
+    message.classList.toggle("hidden", !problems.length || !!(miniGame && miniGame.active));
+  }
+
+  function setMiniGameFeedback(text, tone) {
+    const el = document.getElementById("deck-game-feedback");
+    if (!el) return;
+    el.textContent = text || "";
+    el.classList.toggle("correct", tone === "correct");
+    el.classList.toggle("wrong", tone === "wrong");
+  }
+
+  function updateMiniGameScore(state) {
+    const el = document.getElementById("deck-game-score");
+    if (!el || !state) return;
+    let text = "Réussites : " + state.score;
+    if (state.kind === "duel") text += " · Erreurs : " + state.mistakes;
+    el.textContent = text;
+  }
+
+  function clearMiniGameTimers(state) {
+    if (!state) return;
+    if (state.timerId) {
+      window.clearInterval(state.timerId);
+      state.timerId = null;
+    }
+    if (state.nextId) {
+      window.clearTimeout(state.nextId);
+      state.nextId = null;
+    }
+  }
+
+  function stopMiniGame() {
+    if (miniGame) {
+      miniGame.active = false;
+      clearMiniGameTimers(miniGame);
+    }
+    miniGame = null;
+    miniGameSeq += 1;
+  }
+
+  function closeMiniGameView() {
+    stopMiniGame();
+    const stage = document.getElementById("deck-game-stage");
+    const result = document.getElementById("deck-game-result");
+    const editor = document.getElementById("deck-editor");
+    const panel = document.getElementById("deck-game-panel");
+    if (stage) {
+      stage.innerHTML = "";
+      stage.classList.remove("hidden");
+    }
+    if (result) result.classList.add("hidden");
+    setMiniGameFeedback("", "");
+    if (editor) editor.classList.remove("hidden");
+    if (panel) panel.classList.add("hidden");
+  }
+
+  function startMiniGame(kind) {
+    if (!MINI_GAME_LABELS[kind]) return;
+    const deck = miniGameSelectedDeck();
+    if (!deck) {
+      renderMiniGameDeckSelect();
+      return;
+    }
+    const savedDeck = cloneDeck(deck);
+    const cards = miniAllCards();
+    let pool = cards;
+    if (kind === "names") {
+      pool = cards.filter(card => !!miniCardName(savedDeck, card));
+      if (!pool.length) {
+        renderMiniGameDeckSelect();
+        return;
+      }
+    } else if (kind === "reverse") {
+      pool = cards.filter(card => !!customCardEntry(card, savedDeck));
+      if (!pool.length) {
+        renderMiniGameDeckSelect();
+        return;
+      }
+    }
+    stopMiniGame();
+    const state = {
+      kind,
+      deck: savedDeck,
+      cards,
+      pool,
+      current: null,
+      score: 0,
+      mistakes: 0,
+      active: true,
+      locked: false,
+      deadline: Date.now() + MINI_GAME_SECONDS * 1000,
+      timerId: null,
+      nextId: null,
+      suggestions: [],
+      suggestionIndex: 0,
+      nameChoices: [],
+      seq: ++miniGameSeq,
+    };
+    miniGame = state;
+    const editor = document.getElementById("deck-editor");
+    const panel = document.getElementById("deck-game-panel");
+    const stage = document.getElementById("deck-game-stage");
+    const result = document.getElementById("deck-game-result");
+    const title = document.getElementById("deck-game-title");
+    const timer = document.getElementById("deck-game-timer");
+    if (title) title.textContent = MINI_GAME_LABELS[kind];
+    if (timer) timer.textContent = String(MINI_GAME_SECONDS);
+    if (result) result.classList.add("hidden");
+    if (stage) stage.classList.remove("hidden");
+    if (editor) editor.classList.add("hidden");
+    if (panel) panel.classList.remove("hidden");
+    setMiniGameFeedback("", "");
+    updateMiniGameScore(state);
+    nextMiniGamePrompt(state);
+    state.timerId = window.setInterval(() => {
+      if (miniGame !== state || !state.active) return;
+      const remaining = Math.max(0, Math.ceil((state.deadline - Date.now()) / 1000));
+      if (timer) timer.textContent = String(remaining);
+      if (Date.now() >= state.deadline) finishMiniGame(state);
+    }, 100);
+  }
+
+  function finishMiniGame(state) {
+    if (!state || !state.active) return;
+    state.active = false;
+    clearMiniGameTimers(state);
+    const stage = document.getElementById("deck-game-stage");
+    const result = document.getElementById("deck-game-result");
+    const resultTitle = document.getElementById("deck-game-result-title");
+    const resultScore = document.getElementById("deck-game-result-score");
+    const timer = document.getElementById("deck-game-timer");
+    if (timer) timer.textContent = "0";
+    setMiniGameFeedback("", "");
+    if (stage) stage.classList.add("hidden");
+    if (resultTitle) resultTitle.textContent = "Temps écoulé !";
+    if (resultScore) {
+      let text = miniGamePlural(state.score, "réussite", "réussites") +
+        " en " + MINI_GAME_SECONDS + " s";
+      if (state.kind === "duel") {
+        text += " · " + miniGamePlural(state.mistakes, "erreur", "erreurs");
+      }
+      resultScore.textContent = text;
+    }
+    if (result) result.classList.remove("hidden");
+  }
+
+  function nextMiniGamePrompt(state) {
+    if (!state || !state.active || miniGame !== state) return;
+    setMiniGameFeedback("", "");
+    state.locked = false;
+    if (state.kind === "names") renderNamesMiniPrompt(state);
+    else if (state.kind === "reverse") renderReverseMiniPrompt(state);
+    else renderDuelMiniPrompt(state);
+  }
+
+  function pickMiniCard(state) {
+    const pool = state.pool;
+    if (!pool.length) return null;
+    let options = pool;
+    if (pool.length > 1 && state.current && state.current.id) {
+      const withoutCurrent = pool.filter(card => card.id !== state.current.id);
+      if (withoutCurrent.length) options = withoutCurrent;
+    }
+    return options[Math.floor(Math.random() * options.length)];
+  }
+
+  function miniNormalCardLabel(card) {
+    const rankKey = String(card.id).split("_")[0];
+    const rank = DECK_RANKS.find(item => item.key === rankKey);
+    const suit = DECK_SUITS.find(item => item.key === card.suit);
+    return (rank ? rank.label : card.rank) + " de " + (suit ? suit.label : card.suit);
+  }
+
+  function renderNamesMiniPrompt(state) {
+    const card = pickMiniCard(state);
+    if (!card) return;
+    state.current = card;
+    state.suggestions = [];
+    state.suggestionIndex = 0;
+    const names = [];
+    const seen = new Set();
+    state.pool.forEach(item => {
+      const name = miniCardName(state.deck, item);
+      const key = miniNormalizeText(name);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      names.push(name);
+    });
+    names.sort((a, b) => a.localeCompare(b, "fr", { sensitivity: "base" }));
+    state.nameChoices = names;
+    const stage = document.getElementById("deck-game-stage");
+    stage.innerHTML = "";
+    const layout = document.createElement("div");
+    layout.className = "mini-game-prompt";
+    const cardWrap = document.createElement("div");
+    cardWrap.className = "mini-game-prompt-card-wrap";
+    cardWrap.appendChild(cardEl(card, "mini-game-prompt-card", null));
+    const form = document.createElement("div");
+    form.className = "mini-game-name-form";
+    const label = document.createElement("label");
+    label.className = "mini-game-label";
+    label.htmlFor = "mini-game-name-input";
+    label.textContent = "Quel est le nom personnalisé de cette carte ?";
+    const input = document.createElement("input");
+    input.id = "mini-game-name-input";
+    input.type = "text";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.maxLength = DECK_MAX_CARD_NAME;
+    input.placeholder = "Tape le nom…";
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", "mini-game-suggestions");
+    const suggestions = document.createElement("div");
+    suggestions.id = "mini-game-suggestions";
+    suggestions.className = "mini-game-suggestions hidden";
+    suggestions.setAttribute("role", "listbox");
+    form.append(label, input, suggestions);
+    layout.append(cardWrap, form);
+    stage.appendChild(layout);
+    const setActive = index => {
+      if (!state.suggestions.length) return;
+      state.suggestionIndex =
+        ((index % state.suggestions.length) + state.suggestions.length) %
+        state.suggestions.length;
+      Array.from(suggestions.children).forEach((el, idx) => {
+        const active = idx === state.suggestionIndex;
+        el.classList.toggle("active", active);
+        el.setAttribute("aria-selected", active ? "true" : "false");
+      });
+    };
+    const renderSuggestions = () => {
+      const query = miniNormalizeText(input.value);
+      suggestions.innerHTML = "";
+      if (!query) {
+        state.suggestions = [];
+        state.suggestionIndex = 0;
+        suggestions.classList.add("hidden");
+        return;
+      }
+      const matches = state.nameChoices.filter(name =>
+        miniNormalizeText(name).startsWith(query)).slice(0, 10);
+      state.suggestions = matches;
+      state.suggestionIndex = 0;
+      if (!matches.length) {
+        suggestions.classList.add("hidden");
+        return;
+      }
+      suggestions.classList.remove("hidden");
+      matches.forEach((name, index) => {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "mini-game-suggestion" + (index === 0 ? " active" : "");
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", index === 0 ? "true" : "false");
+        option.textContent = name;
+        option.addEventListener("mousedown", event => event.preventDefault());
+        option.addEventListener("click", () => submitNameGuess(state, name));
+        suggestions.appendChild(option);
+      });
+    };
+    input.addEventListener("input", () => {
+      input.classList.remove("is-wrong");
+      setMiniGameFeedback("", "");
+      renderSuggestions();
+    });
+    input.addEventListener("keydown", event => {
+      if (event.key === "ArrowDown") {
+        if (!state.suggestions.length) return;
+        event.preventDefault();
+        setActive(state.suggestionIndex + 1);
+      } else if (event.key === "ArrowUp") {
+        if (!state.suggestions.length) return;
+        event.preventDefault();
+        setActive(state.suggestionIndex - 1);
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        const raw = input.value.trim();
+        if (!raw && !state.suggestions.length) return;
+        const rawNorm = miniNormalizeText(raw);
+        let guess = state.suggestions.length
+          ? state.suggestions[state.suggestionIndex] || state.suggestions[0] : raw;
+        if (rawNorm) {
+          const exact = state.nameChoices.find(name =>
+            miniNormalizeText(name) === rawNorm);
+          if (exact) guess = exact;
+        }
+        if (guess) submitNameGuess(state, guess);
+      }
+    });
+    window.setTimeout(() => {
+      if (miniGame !== state || !state.active) return;
+      const field = document.getElementById("mini-game-name-input");
+      if (field === input) input.focus();
+    }, 0);
+  }
+
+  function submitNameGuess(state, guess) {
+    if (!state || !state.active || !state.current || !state.current.id) return;
+    const expected = miniCardName(state.deck, state.current);
+    if (miniNormalizeText(guess) === miniNormalizeText(expected)) {
+      state.score += 1;
+      updateMiniGameScore(state);
+      nextMiniGamePrompt(state);
+      return;
+    }
+    setMiniGameFeedback("Ce n'est pas le bon nom.", "wrong");
+    const input = document.getElementById("mini-game-name-input");
+    if (input) {
+      input.classList.add("is-wrong");
+      input.focus();
+      input.select();
+    }
+  }
+
+  function renderReverseMiniPrompt(state) {
+    const card = pickMiniCard(state);
+    if (!card) return;
+    state.current = card;
+    const stage = document.getElementById("deck-game-stage");
+    stage.innerHTML = "";
+    const wrap = document.createElement("div");
+    wrap.className = "mini-game-reverse";
+    const prompt = document.createElement("div");
+    prompt.className = "mini-game-reverse-prompt";
+    const cardWrap = document.createElement("div");
+    cardWrap.className = "mini-game-prompt-card-wrap";
+    cardWrap.appendChild(cardEl(card, "mini-game-prompt-card", state.deck));
+    const instruction = document.createElement("p");
+    instruction.className = "mini-game-instruction";
+    instruction.textContent = "Clique sur la carte normale correspondante.";
+    prompt.append(cardWrap, instruction);
+    const gridWrap = document.createElement("div");
+    gridWrap.className = "mini-game-reverse-grid";
+    const grid = document.createElement("div");
+    grid.className = "mini-deck-grid";
+    state.cards.forEach(normalCard => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "mini-deck-card-btn";
+      btn.dataset.cardId = normalCard.id;
+      btn.setAttribute("aria-label", miniNormalCardLabel(normalCard));
+      btn.appendChild(cardEl(normalCard, "mini-deck-card", null));
+      btn.addEventListener("click", () =>
+        submitReverseGuess(state, normalCard.id, btn));
+      grid.appendChild(btn);
+    });
+    gridWrap.appendChild(grid);
+    wrap.append(prompt, gridWrap);
+    stage.appendChild(wrap);
+  }
+
+  function submitReverseGuess(state, cardId, button) {
+    if (!state || !state.active || !state.current) return;
+    if (cardId === state.current.id) {
+      state.score += 1;
+      updateMiniGameScore(state);
+      nextMiniGamePrompt(state);
+      return;
+    }
+    setMiniGameFeedback("Non, ce n'est pas cette carte.", "wrong");
+    if (button) {
+      button.classList.add("is-wrong");
+      window.setTimeout(() => {
+        if (button.isConnected) button.classList.remove("is-wrong");
+      }, 450);
+    }
+  }
+
+  function miniDuelStrength(card, trumpKey) {
+    const order = card.suit === trumpKey ? MINI_TRUMP_ORDER : MINI_NORMAL_ORDER;
+    const rankKey = String(card.id).split("_")[0];
+    const index = order.indexOf(rankKey);
+    return index < 0 ? -1 : order.length - index;
+  }
+
+  function pickMiniDuel(state) {
+    const cards = state.cards;
+    const trump = DECK_SUITS[Math.floor(Math.random() * DECK_SUITS.length)];
+    const trumpKey = trump.key;
+    let first;
+    let second;
+    if (Math.random() < 0.5) {
+      const suit = DECK_SUITS[Math.floor(Math.random() * DECK_SUITS.length)];
+      const suitCards = cards.filter(card => card.suit === suit.key);
+      const indexA = Math.floor(Math.random() * suitCards.length);
+      let indexB = Math.floor(Math.random() * (suitCards.length - 1));
+      if (indexB >= indexA) indexB += 1;
+      first = suitCards[indexA];
+      second = suitCards[indexB];
+    } else {
+      const trumpCards = cards.filter(card => card.suit === trumpKey);
+      const otherCards = cards.filter(card => card.suit !== trumpKey);
+      first = trumpCards[Math.floor(Math.random() * trumpCards.length)];
+      second = otherCards[Math.floor(Math.random() * otherCards.length)];
+      if (Math.random() < 0.5) {
+        const swap = first;
+        first = second;
+        second = swap;
+      }
+    }
+    const winnerId = first.suit === second.suit
+      ? (miniDuelStrength(first, trumpKey) >= miniDuelStrength(second, trumpKey)
+        ? first.id : second.id)
+      : (first.suit === trumpKey ? first.id : second.id);
+    return { trump, cards: [first, second], winnerId };
+  }
+
+  function renderDuelMiniPrompt(state) {
+    const duel = pickMiniDuel(state);
+    state.current = duel;
+    const stage = document.getElementById("deck-game-stage");
+    stage.innerHTML = "";
+    const wrap = document.createElement("div");
+    wrap.className = "mini-game-duel";
+    const instruction = document.createElement("p");
+    instruction.className = "mini-game-instruction";
+    instruction.textContent = "Quelle carte remporte le pli ?";
+    const trumpEl = document.createElement("div");
+    trumpEl.className = "mini-game-trump " + duel.trump.color;
+    const trumpLabel = document.createElement("span");
+    trumpLabel.textContent = "Atout :";
+    const trumpValue = document.createElement("strong");
+    trumpValue.textContent = duel.trump.symbol + " " + duel.trump.label;
+    trumpEl.append(trumpLabel, trumpValue);
+    const cardsEl = document.createElement("div");
+    cardsEl.className = "mini-game-duel-cards";
+    duel.cards.forEach((card, index) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "mini-game-duel-btn";
+      btn.dataset.index = String(index);
+      btn.setAttribute("aria-label",
+        "Carte " + (index === 0 ? "de gauche" : "de droite"));
+      btn.appendChild(cardEl(card, "mini-game-duel-card", state.deck));
+      btn.addEventListener("click", () => submitDuelChoice(state, index));
+      cardsEl.appendChild(btn);
+    });
+    wrap.append(instruction, trumpEl, cardsEl);
+    stage.appendChild(wrap);
+  }
+
+  function submitDuelChoice(state, index) {
+    if (!state || !state.active || state.locked || !state.current) return;
+    const duel = state.current;
+    const chosen = duel.cards[index];
+    if (!chosen) return;
+    state.locked = true;
+    const stage = document.getElementById("deck-game-stage");
+    const cardsEl = stage ? stage.querySelector(".mini-game-duel-cards") : null;
+    if (cardsEl) cardsEl.classList.add("is-locked");
+    const buttons = stage ? Array.from(stage.querySelectorAll(".mini-game-duel-btn")) : [];
+    const winnerIndex = duel.cards.findIndex(card => card.id === duel.winnerId);
+    buttons.forEach(btn => {
+      if (Number(btn.dataset.index) === winnerIndex) btn.classList.add("is-correct");
+    });
+    if (chosen.id === duel.winnerId) {
+      state.score += 1;
+      setMiniGameFeedback("Bien joué !", "correct");
+    } else {
+      state.mistakes += 1;
+      if (buttons[index]) buttons[index].classList.add("is-wrong");
+      setMiniGameFeedback("Raté !", "wrong");
+    }
+    updateMiniGameScore(state);
+    const seq = state.seq;
+    state.nextId = window.setTimeout(() => {
+      state.nextId = null;
+      if (miniGame === state && state.active && state.seq === seq) {
+        nextMiniGamePrompt(state);
+      }
+    }, MINI_DUEL_DELAY);
+  }
+
   const deckNameInput = document.getElementById("deck-name-input");
   if (deckNameInput) {
     deckNameInput.addEventListener("input", () => {
@@ -1583,6 +2162,7 @@
   if (decksBackBtn) {
     decksBackBtn.addEventListener("click", () => {
       if (!confirmDiscardDeckChanges()) return;
+      closeMiniGameView();
       setDeckDirty(false);
       if (deckReturnScreen === "screen-lobby" && roomCode) {
         showScreen("screen-lobby");
@@ -1591,6 +2171,38 @@
       } else {
         showScreen("screen-home");
       }
+    });
+  }
+  const miniGameDeckSelect = document.getElementById("mini-game-deck");
+  if (miniGameDeckSelect) {
+    miniGameDeckSelect.addEventListener("change", () => {
+      miniGameDeckId = miniGameDeckSelect.value || null;
+      renderMiniGameDeckSelect();
+    });
+  }
+  [["btn-game-names", "names"], ["btn-game-reverse", "reverse"],
+    ["btn-game-duel", "duel"]].forEach(([id, kind]) => {
+    const btn = document.getElementById(id);
+    if (btn) btn.addEventListener("click", () => startMiniGame(kind));
+  });
+  const gameBackBtn = document.getElementById("btn-game-back");
+  if (gameBackBtn) {
+    gameBackBtn.addEventListener("click", () => {
+      closeMiniGameView();
+      renderMiniGameDeckSelect();
+    });
+  }
+  const gameRetryBtn = document.getElementById("btn-game-retry");
+  if (gameRetryBtn) {
+    gameRetryBtn.addEventListener("click", () => {
+      if (miniGame) startMiniGame(miniGame.kind);
+    });
+  }
+  const gameResultBackBtn = document.getElementById("btn-game-result-back");
+  if (gameResultBackBtn) {
+    gameResultBackBtn.addEventListener("click", () => {
+      closeMiniGameView();
+      renderMiniGameDeckSelect();
     });
   }
   window.addEventListener("beforeunload", event => {
@@ -1648,8 +2260,8 @@
 
   // Une carte personnalisée remplace le rang et la couleur par un nom et
   // éventuellement une image, toujours dans les mêmes emplacements fixes.
-  // L'aide du salon ajoute la couleur et la valeur d'origine dans les deux
-  // coins supérieurs, au-dessus de l'image.
+  // L'aide du salon ajoute la couleur et la valeur d'origine dans le coin
+  // supérieur gauche, au-dessus de l'image.
   function applyCardFace(el, card, deck, showHints) {
     const entry = customCardEntry(card, deck);
     const hints = !!(entry && showHints);
