@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from belote.bidding import ActionType
-from belote.cards import Card, Rank, Suit, full_deck
+from belote.cards import Card, ContractMode, Rank, Suit, full_deck
 from belote.claim import find_claim, play_claim
 from belote.game import Donne
 from belote.player import Player
@@ -133,6 +133,15 @@ class ClaimDetectionTests(unittest.TestCase):
         self.assertEqual(TRUMPS, original)
         self.assertEqual([trick.winner() for trick in tricks], [1, 1])
         self.assertEqual(len({card for trick in tricks for _, card in trick.plays}), 8)
+        # A recorded TA claim must not look like a bot donated its jack to an enemy.
+        hands = {0: hand("R_PIQUE", "9_CARREAU"), 1: hand("8_TREFLE", "10_CARREAU"),
+                 2: hand("V_TREFLE", "A_TREFLE"), 3: hand("A_PIQUE", "10_PIQUE")}
+        original = copy.deepcopy(hands)
+        mode = ContractMode.TOUT_ATOUT
+        tricks = play_claim(hands, 3, mode, find_claim(hands, 3, mode))
+        self.assertEqual(hands, original)
+        self.assertEqual([t.winner() for t in tricks], [3, 3])
+        self.assertEqual([c.rank for t in tricks for p, c in t.plays if p == 2], [Rank.AS, Rank.VALET])
 
 
 class ClaimGameTests(unittest.TestCase):
@@ -189,10 +198,14 @@ class ClaimGameTests(unittest.TestCase):
             self.assertEqual(last_bid["bidding_history"][-1]["type"], "PASSE")
             self.assertIsNone(last_bid["waiting_seat"])
             self.assertEqual(last_bid["current_trick"], [])
+            live_count = 8 - session.ctx.claim["remaining_tricks"] if web.claim else 8
+            self.assertEqual(console.tricks, web.tricks)
             for log in (console, web):
                 with self.subTest(seed=seed, web=log is web):
                     self.assertEqual(log.result, reference.result)
-                    self.assertEqual(log.tricks, reference.tricks)
+                    self.assertEqual(log.tricks[:live_count], reference.tricks[:live_count])
+                    self.assertEqual({(p, c) for t in log.tricks for p, c in t},
+                                     {(p, c) for t in reference.tricks for p, c in t})
                     self.assertEqual(log.trick_winners, reference.trick_winners)
                     self.assertEqual(len(log.tricks), 8)
             live_tricks = web.tricks[:8 - session.ctx.claim["remaining_tricks"]] if web.claim else web.tricks

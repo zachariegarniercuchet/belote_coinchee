@@ -56,7 +56,12 @@ def play_claim(hands: dict[int, list[Card]], leader: int, atout: Trump,
         trick = TrickState(leader=leader, atout=atout)
         for _ in range(4):
             seat = trick.current_player
-            card = trick.legal_cards_for(remaining[seat])[0]
+            legal = trick.legal_cards_for(remaining[seat])
+            card = legal[0]
+            if (seat != claim.seat and trick.plays
+                    and not any(c.suit == trick.plays[0][1].suit for c in legal)):
+                # The result is settled; record cheap discards before masters.
+                card = min(legal, key=lambda c: (c.points(atout), -c.strength_index(atout)))
             trick.play(seat, card)
             remaining[seat].remove(card)
         if trick.winner() != claim.seat:
