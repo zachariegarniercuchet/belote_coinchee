@@ -1,6 +1,6 @@
 """Indirect discard calls, interpreted as preferences rather than known cards."""
 
-from ..cards import Card, Rank, Suit
+from ..cards import Card, ContractMode, Rank, Suit
 from ..trick import partner_of, team_of, trick_winner
 
 
@@ -33,7 +33,7 @@ def partner_safe(bot, hand, trick):
 
 
 def choose_discard(bot, hand, trick, legal):
-    """Spend vulnerable points only on a safe partner; an A/10 may advertise 10."""
+    """Bank vulnerable points, then optionally advertise A/10 or TA J/9."""
     if not bot.is_attacking or not trick.plays or any(c.suit == trick.plays[0][1].suit for c in hand):
         return None
     pool = [c for c in legal if c.suit != trick.atout]
@@ -57,9 +57,12 @@ def choose_discard(bot, hand, trick, legal):
         if expendable:
             return max(expendable, key=lambda c: (c.points(trick.atout),
                        sum(h.suit == c.suit for h in hand) == 1, -c.strength_index(trick.atout)))
-        ace_calls = [c for c in pool if c.rank is Rank.AS and c.suit in tens and not capot]
-        if ace_calls:
-            return ace_calls[0]
+        honor_calls = [c for c in pool if not capot and (
+            (c.rank is Rank.AS and c.suit in tens)
+            or (trick.atout is ContractMode.TOUT_ATOUT and c.rank is Rank.VALET
+                and any(h.suit == c.suit and h.rank is Rank.NEUF for h in hand)))]
+        if honor_calls:
+            return max(honor_calls, key=lambda c: c.points(trick.atout))
         return min(pool, key=lambda c: (protected(c), c.points(trick.atout), -c.strength_index(trick.atout)))
     return min(pool, key=lambda c: (protected(c) if capot else False,
                c.points(trick.atout), -c.strength_index(trick.atout)))
@@ -69,12 +72,17 @@ class IndirectCalls:
     def __init__(self):
         self.discouraged: set[Suit] = set()
         self.ten_calls: set[Suit] = set()
+        self.nine_calls: set[Suit] = set()
+
+    def forget_played(self, plays):
+        self.ten_calls.difference_update(c.suit for _, c in plays if c.rank is Rank.DIX)
+        self.nine_calls.difference_update(c.suit for _, c in plays if c.rank is Rank.NEUF)
 
     def observe(self, bot, plays, winner):
         """Read an actual voluntary discard on our winning trick, after resolution."""
         if not bot.is_attacking or len(plays) != 4:
             return
-        self.ten_calls.difference_update(c.suit for _, c in plays if c.rank is Rank.DIX)
+        self.forget_played(plays)
         partner = partner_of(bot.player_id)
         led = plays[0][1].suit
         if plays[0][0] == partner:
@@ -86,23 +94,34 @@ class IndirectCalls:
             if (seat != partner or i == 0 or card.suit == led or card.suit == bot.atout
                     or trick_winner(plays[:i], bot.atout) != bot.player_id):
                 continue
-            ten = Card(Rank.DIX, card.suit)
-            played_ten = Rank.DIX in bot.played_by_suit[card.suit] or any(c == ten for _, c in plays)
-            own_ten = ten in (bot._full_hand or ()) and not played_ten
-            if card.rank is Rank.AS and not capot and not played_ten and not own_ten:
-                self.ten_calls.add(card.suit)
-                self.discouraged.discard(card.suit)
-            elif card.rank is not Rank.AS and card.points(bot.atout) > 0 and card.suit not in self.ten_calls:
+            signal = ((Rank.DIX, self.ten_calls) if card.rank is Rank.AS else
+                      (Rank.NEUF, self.nine_calls) if card.rank is Rank.VALET
+                      and bot.atout is ContractMode.TOUT_ATOUT else None)
+            if signal and not capot:
+                rank, suits = signal
+                support = Card(rank, card.suit)
+                played = rank in bot.played_by_suit[card.suit] or any(c == support for _, c in plays)
+                owned = support in (bot._full_hand or ()) and not played
+                if not played and not owned:
+                    suits.add(card.suit)
+                    self.discouraged.discard(card.suit)
+                    continue
+            if (card.rank is not Rank.AS and card.points(bot.atout) > 0
+                    and card.suit not in (self.ten_calls | self.nine_calls)):
                 self.discouraged.add(card.suit)
+
+    def active_suits(self, bot, hand):
+        partner = partner_of(bot.player_id)
+        return {s for rank, suits in ((Rank.DIX, self.ten_calls), (Rank.NEUF, self.nine_calls))
+                for s in suits if s not in bot.void_suits[partner]
+                and rank not in bot.played_by_suit[s]
+                and not any(c.suit == s and c.rank is rank for c in hand)}
 
     def lead_pool(self, bot, hand, trick, legal):
         if not bot.is_attacking:
             return legal
-        partner = partner_of(bot.player_id)
-        calls = {s for s in self.ten_calls if s not in bot.void_suits[partner]
-                 and Rank.DIX not in bot.played_by_suit[s]
-                 and not any(c.suit == s and c.rank is Rank.DIX for c in hand)}
-        positive = [c for c in legal if c.suit in calls]
+        active = self.active_suits(bot, hand)
+        positive = [c for c in legal if c.suit in active]
         if positive:
             return positive
         alternatives = [c for c in legal if c.suit not in self.discouraged]
@@ -115,8 +134,9 @@ class IndirectCalls:
         pool = self.lead_pool(bot, hand, trick, legal)
         if len(pool) == len(legal):
             return None
-        # With a positive A/10 call, lead a master or a low entry to partner.
-        positive = [c for c in pool if c.suit in self.ten_calls]
+        # With a positive A/10 or J/9 call, lead a master or a low entry.
+        active = self.active_suits(bot, hand)
+        positive = [c for c in pool if c.suit in active]
         if positive:
             masters = [c for c in positive if master(bot, c, hand, trick)]
             if masters:

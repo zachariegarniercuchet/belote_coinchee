@@ -28,11 +28,12 @@ Brooklyn v5 utilise les appels indirects **en attaque**, à une couleur, SA et T
 fourniture possible, il défausse peu de points si le pli du partenaire est
 incertain ; sur un partenaire jugé sûr, il charge d'abord les points exposés,
 dont la couleur décourage une relance. À défaut, l'As avec As–10 peut signaler
-le dix conservé, sauf sur capot annoncé. Le partenaire mémorise ces indices
-jusqu'à la sortie du dix ou une nouvelle indication, avec remise à zéro à
-chaque donne/contrat. Ils orientent les entames sans remplacer la chasse ni
-l'encaissement des maîtres. Les cartes résolues après tablage ne produisent
-pas d'appels. Une inférence de dix reste une préférence et n'entre jamais
+le dix conservé ; à TA, défausser le Valet avec J–9 peut de même appeler le
+neuf. Ces exceptions ne s'appliquent pas sur capot annoncé. Le partenaire
+mémorise ces indices jusqu'à la sortie du dix/neuf ou une nouvelle indication,
+avec remise à zéro à chaque donne/contrat. Ils orientent les entames sans
+remplacer la chasse ni l'encaissement des maîtres. Les cartes résolues après tablage ne produisent
+pas d'appels. Une inférence de dix/neuf reste une préférence et n'entre jamais
 dans `known_cards`, réservé aux faits publics certains.
 En défense, les défausses servent à charger les points sans message d'appel.
 À TA en défense, une entame revient en priorité dans la dernière couleur

@@ -24,7 +24,7 @@ class BrooklynBotV5(BrooklynBotV4):
             self.calls.observe(self, plays, winner)
         # Automatic claims never invoke choose_card: they carry no discard intent.
         super().notify_trick_result(plays, winner)
-        self.calls.ten_calls.difference_update(c.suit for _, c in plays if c.rank is Rank.DIX)
+        self.calls.forget_played(plays)
         self._call_trick_seen = False
 
     def _mode_opening(self, hand, mode, *, on_lead=False):
