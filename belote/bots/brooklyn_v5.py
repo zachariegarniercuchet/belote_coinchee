@@ -27,6 +27,20 @@ class BrooklynBotV5(BrooklynBotV4):
         self.calls.forget_played(plays)
         self._call_trick_seen = False
 
+    def _opening_value(self, hand, suit):
+        ceiling = super()._opening_value(hand, suit)
+        if ceiling is None:
+            return None
+        ranks = {c.rank for c in hand if c.suit == suit}
+        honours = ranks & {Rank.VALET, Rank.NEUF}
+        if not honours:
+            return None
+        # An independent 90 describes J/9. With only one, require length
+        # or belote as compensation; side points alone do not replace it.
+        if len(honours) == 1 and len(ranks) < 5 and not {Rank.ROI, Rank.DAME} <= ranks:
+            return min(ceiling, 80)
+        return ceiling
+
     def _mode_opening(self, hand, mode, *, on_lead=False):
         ceiling = super()._mode_opening(hand, mode, on_lead=on_lead)
         if mode is not ContractMode.TOUT_ATOUT or not ceiling:

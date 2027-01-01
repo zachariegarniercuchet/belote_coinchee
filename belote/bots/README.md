@@ -24,6 +24,13 @@ notifications du moteur web identifiée pendant ces comparaisons, voir
 [`BROOKLYN.md`](BROOKLYN.md). Les replays console/web vérifient les mêmes
 décisions pour des distributions et graines identiques.
 
+À une couleur, Brooklyn v5 exige au moins le Valet ou le 9 pour ouvrir ou
+proposer une nouvelle couleur. Une annonce indépendante de 90 ou plus exige
+les deux ; avec un seul, il faut au moins cinq atouts ou la belote, sinon
+le plafond est 80. Ces conditions complètent l'estimation de la main : elles
+ne déclenchent pas une annonce à elles seules. Le soutien et les contributions
+déjà annoncées par le partenaire gardent leur comptabilité séparée.
+
 Brooklyn v5 utilise les appels indirects **en attaque**, à une couleur, SA et TA. Sans
 fourniture possible, il défausse peu de points si le pli du partenaire est
 incertain ; sur un partenaire jugé sûr, il charge d'abord les points exposés,
