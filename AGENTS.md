@@ -121,6 +121,7 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `auth.js` | Comptes optionnels Supabase : connexion/inscription email, mode invité, historique, fiche de profil, statistiques et page Amis avec BeloElo personnel/commun — connectés uniquement. Chargé après `app.js` dans les deux frontends. |
 | `supabase/migrations/20261221140000_friendships.sql` | Amis : table `friendships` et RPC `friends_search`, `friends_list`, `friends_request`, `friends_respond`, `friends_remove`, `friends_stats` (recrée aussi `public.players` si absente). |
 | `supabase/migrations/20261221223000_beloelo_history_and_friend_stats.sql` | Historique des notes/synergies BeloElo et RPC de courbes personnelles et de statistiques communes filtrables. |
+| `supabase/migrations/20261230160440_custom_decks.sql` | Jeux de cartes personnalisés par compte (`custom_decks`), RLS par utilisateur, validation/plafond des cartes et des 20 jeux. |
 | `logo/` | Emblème source du 10 de trèfle (originaux) et icônes dérivées : favicons 16/32 px et icône Apple 180 px, recolorées aux couleurs du site. |
 | `frontend-github-pages/` | Copie statique de l'interface pour un backend distant. |
 | `supabase/setup.sql`, `SUPABASE.md` | Table `game_history` avec RLS et guide de mise en route des comptes (Render, GitHub Pages, email et Google). |
@@ -137,7 +138,8 @@ gestionnaire de paquets JavaScript ni d'étape de compilation du frontend.
 | `tests/test_lobby.py` | Un parcours Socket.IO : changement de siège, bot restauré, conflit simultané, homonymes et reconnexion. |
 | `tests/test_spectators.py` | Salon public : annuaire avec créateur, spectateur sans main, reprise d'un siège de bot entre deux donnes, témoin privé, fermeture automatique des salons abandonnés. |
 | `tests/test_time_control.py` | Échiquier de temps du salon : réglage partagé et verrouillé au démarrage, coup forcé par le bot de secours, joueur viré quand son temps total est épuisé. |
-| `tests/test_training_mode.py` | Mode entraînement : réglage partagé/verrouillé, absence d'historique dans les deux frontends, valeurs double-dummy SA/TA/capot, légalité et indice privé asynchrone invalidé à chaque position. |
+| `belote/training_quiz.py` | QCM du mode entraînement : génération pure à partir des seuls faits publics (comptage, points, meilleure carte restante, localisation déduite ou estimée) aux plis 3 à 7. |
+| `tests/test_training_mode.py` | Mode entraînement : réglage partagé/verrouillé, absence d'historique dans les deux frontends, valeurs double-dummy SA/TA/capot, légalité et indice privé asynchrone invalidé à chaque position, rejeu de la même manche dans les récapitulatifs intermédiaire et final, QCM (module, pause privée, correction, Passer, reprise), jeux de cartes personnalisés (téléversement propriétaire, validation, partage, sélection et instantané de session). |
 | `tests/test_supabase_config.py` | Injection des clés Supabase dans la page, repli invité sans configuration et service de `auth.js`. |
 | `tests/test_room_links.py` | QR code et lien de partage : URL publique déduite de l'hôte de la requête (Render), IP Wi-Fi en local et surcharge `PUBLIC_BASE_URL`. |
 | `requirements.txt` | Dépendances web : Flask, Flask-SocketIO et qrcode avec Pillow ; NumPy pour NeuroBot (chargé seulement à la création du bot). |
@@ -255,14 +257,15 @@ Tests de l'automatisme web (avec les dépendances de `requirements.txt`) :
   reconnexions, fins de donne et changements de session.
 - Les événements principaux sont `create_room` (avec `visibility`),
   `join_lobby`, `take_seat`, `leave_seat`, `set_bot`, `set_target_score`,
-  `set_time_control`, `start_game`, `bid_choice`, `play_card`,
-  `request_state`, `dismiss_recap`, `new_game`, `list_public_rooms` et
+  `set_time_control`, `set_training_mode`, `set_training_decks`,
+  `set_training_deck`, `set_training_deck_hints`, `start_game`, `bid_choice`, `play_card`,
+  `request_state`, `dismiss_recap`, `replay_deal`, `new_game`, `list_public_rooms` et
   `request_takeover`. Les clients reçoivent notamment `lobby_update`,
-  `state_update`, `public_rooms` et `error_message`.
+  `state_update`, `training_deck_update`, `public_rooms` et `error_message`.
 - Préserver les identifiants échangés : carte sous la forme `VALET_PIQUE`,
   index d'enchère issu de la liste légale courante, clés de sièges/équipes
   converties en chaînes dans les objets JSON, jeton d'onglet `token` joint à
-  `join_lobby` et `take_seat`. Coordonner toute évolution du
+  `create_room`, `join_lobby` et `take_seat`. Coordonner toute évolution du
   protocole entre serveur, sérialisation et interfaces.
 - L'export `export_game` exige l'appartenance au salon et le `game_id` courant.
   `GameSession` publie un instantané complet après chaque donne, même annulée,
@@ -850,6 +853,119 @@ cours et le contrat ; il maximise les points de cartes restants de l'équipe
 `libcoinche_dd.so` (Linux, glibc 2.17) sont versionnées : Render n'a pas besoin
 de compiler le solveur. Si la bibliothèque est absente, le bouton signale
 l'indice indisponible et l'erreur est journalisée.
+
+En mode entraînement, des **jeux de cartes personnalisés** permettent de
+remplacer la face de chaque carte par un nom et éventuellement une image
+(20 jeux maximum par compte/appareil). Un compte connecté les enregistre dans
+Supabase (`public.custom_decks`, RLS par `auth.uid()`, migration
+`20261230160440_custom_decks.sql`, validation et plafond de 20 côté trigger) ;
+`auth.js` expose `listCustomDecks`, `saveCustomDeck` et `deleteCustomDeck`.
+Un invité les garde dans `localStorage` (`belote_custom_decks_v1`) ; à la
+première connexion, `app.js` verse les jeux locaux dans le compte puis tient
+un cache par utilisateur (`belote_custom_decks_v1_user_<id>`) et un marqueur
+`belote_custom_decks_v1_migrated_<id>`. Une fois connecté, le compte fait foi
+(lecture au démarrage et à l'ouverture de l'écran) ; en invité, le stockage
+local reste la référence. L'écran `#screen-decks` s'ouvre depuis
+`#btn-open-decks` dans l'en-tête/menu de l'accueil (et `#btn-manage-decks`
+dans le salon) et édite les 32 cartes identifiées par `RANG_COULEUR`
+(`VALET_TREFLE`, `AS_PIQUE`, etc.). Limites : nom de jeu 30 caractères, nom
+de carte 24, image data URL 30 000 caractères maximum après
+redimensionnement/compression JPEG côté client (96 px, repli 64 px) ; le
+serveur revalide tout (`Room.set_training_decks`, `clean_custom_decks`) et
+ignore les entrées invalides ou sans nom ni image. Le rendu `.playing-card`
+passe par `applyCardFace` : un visuel `.pc-custom-face` avec emplacement
+d'image fixe `.pc-custom-img-box` et emplacement de nom fixe
+`.pc-custom-name` (même taille et position sur toutes les cartes, même sans
+image ou sans nom) ; la consultation des mains et des plis reprend le nom
+personnalisé à la place du rang. L'aide partagée du salon
+`training_deck_hints` (`#training-deck-hints`, événement
+`set_training_deck_hints`, verrouillée en partie) ajoute sur chaque carte
+personnalisée la couleur et la valeur d'origine dans le coin supérieur
+gauche (`.pc-custom-hint`), au-dessus de l'image, pour apprendre puis
+masquer les indices. `GameSession` fige ce réglage dans
+`training_deck_hints` et l'expose dans `_build_common()`.
+
+La page `#screen-decks` présente ses panneaux « Mes decks » (liste, nouveau
+deck, éditeur) et « Mini-jeux » avec un sélecteur du deck enregistré à tester.
+Trois mini-jeux purement frontend durent 30 s (`MINI_GAME_SECONDS`) et
+affichent le score puis « Rejouer » / « Retour » : « Carte → nom » montre une
+carte normale et demande le nom personnalisé (suggestions dès la première
+lettre, `Entrée` valide la proposition, une erreur laisse la carte en place) ;
+« Carte perso → carte » montre une carte personnalisée et les 32 cartes
+normales à cliquer (une erreur laisse la carte en place) ; « Duel à l'atout »
+affiche un atout ♠/♥/♦/♣ et deux cartes en duel sans ambiguïté (même couleur
+ou atout contre non-atout, ordre belote, sans SA/TA), avec signal vert/rouge
+et passage à la question suivante même en cas d'erreur. Les réponses
+s'appuient sur les cartes du deck sélectionné (uniquement celles qui ont un
+nom pour le jeu 1, une personnalisation pour le jeu 2) ; le duel montre les
+faces de ce deck et le bilan ajoute les erreurs au score de réussites.
+
+Dans un salon, le créateur est propriétaire (`Room.owner_sid`/`owner_token`,
+`token` de `create_room`, repris par `claim_owner` à la reconnexion avec le
+même jeton d'onglet) : seul lui peut téléverser ses jeux locaux via
+`set_training_decks` (le client propriétaire les pousse automatiquement quand
+le mode entraînement est actif). `lobby_state` ne porte que le résumé
+`training_decks` (`id`, `name`), `training_deck_id`, `training_deck_hints` et
+`is_owner` ; les jeux
+complets (images comprises) voyagent séparément dans `training_deck_update`
+(après `join_lobby`, `request_state`, téléversement ou modification). Le
+sélecteur `#training-deck` du salon (visible en mode entraînement) propose
+« Normal » (défaut) et les jeux du propriétaire ; tout membre peut choisir
+via `set_training_deck`. Téléversement, choix et aide couleur/valeur sont
+verrouillés pendant une partie et retirer le jeu sélectionné ramène le salon
+sur « Normal ». `GameSession` fige le jeu sélectionné au démarrage uniquement
+en mode entraînement (`training_deck`) et n'expose que `training_deck_id` et
+`training_deck_hints` dans `_build_common()` ; les cartes reçues ne sont
+jamais dans l'état de jeu.
+
+En mode entraînement, les récapitulatifs intermédiaire et final proposent
+**Rejouer la manche** aux joueurs humains (`#btn-replay-deal`, événement
+`replay_deal` avec `code` et `game_id`). Le serveur n'accepte la demande que
+pour un siège humain occupé, au récapitulatif d'une donne terminée. Le rejeu
+retire la dernière donne des `donne_logs`, du score cumulé et de l'export,
+puis rejoue `initial_hands` avec le même donneur ; `donne_number` reste
+monotone pour que les clés client (bulles, plis, récapitulatif) ne soient pas
+réutilisées. Le récapitulatif final reste ouvert en entraînement avec les
+sièges humains jusqu'au rejeu ou à « Retour au salon » (`new_game` arrête
+alors la session). Hors entraînement, rien ne change et le bouton n'apparaît
+pas.
+
+En mode entraînement toujours, un QCM privé (`belote/training_quiz.py`) est
+proposé après le ramassage de chacun des plis 3 à 7 (`is_quiz_checkpoint`), pas
+un seul palier par donne. `NetworkGame._play_network_donne` appelle
+`run_training_quiz_checkpoint` pour chaque pli concerné (jamais après un
+tablage, ni au dernier pli) : la phase reste `"trick"` sans siège en attente ni
+échéance de temps, et le fil attend que chaque siège humain ait terminé le lot
+courant (`_quiz_done`). Chaque siège reçoit une question par pli, ou deux
+seulement si la seconde est liée à la première (`_linked_follow_up` : même
+atout, même couleur ou points de notre équipe/adverse, quand
+`(donne_number + pli) % 3 == 0`). Les thèmes tournants selon la donne et le pli
+(repli SA/TA) sont : `count` (atouts ou couleur joués/restants), `points`
+(points des plis déjà joués uniquement, hors belote et dix de der ; tolérance
+±10 au pli 3, ±5 aux plis 4–5, exacte aux plis 6–7, options espacées pour
+qu'une seule soit acceptée), `best` (meilleure carte restante à l'atout ou dans
+une couleur) et `deduction` (détenteur d'une carte ou du dernier atout désigné
+par un seul siège possible d'après les vides publics). Les questions incertaines
+« À ton avis » (`opinion`/`estimation`) sont volontairement différées ; les
+cartes localisées par belote ne sont pas des cibles. Les énoncés et options ne
+dépendent que des faits publics et ne varient pas avec les mains cachées ;
+seules la clé correcte et l'explication suivent le détenteur réel. Aucune
+correction n'est envoyée pendant le jeu : `submit_quiz_answer` et `skip_quiz`
+enregistrent la réponse ou le passage dans `_quiz_history[seat]` et passent à
+la question suivante ou reprennent la partie. Le payload `training_quiz`
+n'existe que dans `_build_for_player` (`GameSession._quiz`), jamais dans
+`_build_common`, le plateau ni les spectateurs ; il ne contient que la question
+publique (`quiz_id`, `stage="question"`, `index`, `total`, `deal_number`,
+`trick`, `question`), sans clé correcte ni explication. Événements Socket.IO :
+`training_quiz_answer` et `training_quiz_skip` seulement (`training_quiz_next`
+et `advance_quiz` ont été retirés). À la fin de la partie uniquement
+(`phase == "game_end"`, siège humain `NetworkPlayer`, historique non vide), le
+payload privé `training_quiz_recap` contient `items` (avec `deal_number`,
+`trick`, `correct_answer`, `explanation`) et `score`. Le client affiche
+**Bilan du quiz** (`#btn-quiz-recap`) qui ouvre la fenêtre du quiz avec
+`#training-quiz-close` et Échap. Rejouer une manche retire ses entrées de
+`_quiz_history`. Le bouton `?` d'indice est invalidé pendant la pause.
+`stop()` réveille `_quiz_done` pour ne pas laisser de fil orphelin.
 
 Les salons et parties sont stockés en mémoire : un redémarrage perd leur
 état ; l'architecture actuelle suppose un seul processus serveur. Variables

@@ -28,8 +28,11 @@
       <span class="brand-mark" aria-hidden="true">♠</span>
       <span class="brand-copy">Belote <strong>Coinchée</strong></span>
     </a>
-    <!-- Zone de compte (auth.js) : invisible tant que Supabase n'est pas configuré. -->
-    <div id="auth-area" class="auth-area hidden"></div>
+    <div class="header-menu">
+      <button id="btn-open-decks" class="btn open-decks-btn" type="button" title="Jeux de cartes personnalisés" aria-label="Jeux de cartes personnalisés">🎨 <span class="open-decks-label">Jeux de cartes</span></button>
+      <!-- Zone de compte (auth.js) : invisible tant que Supabase n'est pas configuré. -->
+      <div id="auth-area" class="auth-area hidden"></div>
+    </div>
   </header>
 
   <div class="home-layout">
@@ -179,6 +182,19 @@
           <p class="hint small training-hint">Parties d'entraînement : ni historique,
             ni statistiques, ni BeloElo. Chaque joueur humain peut révéler la meilleure
             carte à son tour.</p>
+          <div id="training-deck-row" class="training-deck-row hidden">
+            <label class="row" for="training-deck">
+              Jeu de cartes
+              <select id="training-deck" aria-label="Jeu de cartes personnalisé pour l'entraînement"></select>
+            </label>
+            <label class="row training-row training-deck-hints-row" for="training-deck-hints">
+              Afficher couleur et valeur
+              <input id="training-deck-hints" type="checkbox"
+                     aria-label="Afficher la couleur et la valeur d'origine sur les cartes personnalisées">
+            </label>
+            <p id="training-deck-hint" class="hint small training-deck-hint"></p>
+            <button id="btn-manage-decks" class="btn btn-small training-deck-manage hidden" type="button">Gérer mes jeux de cartes</button>
+          </div>
           <p class="hint small">Illimité par défaut. En cas de dépassement du temps
             par coup, le bot par défaut joue le coup ; si le temps total est épuisé,
             le siège est confié au bot.</p>
@@ -198,6 +214,74 @@
       <p id="bot-info-author" class="bot-info-author"></p>
       <p id="bot-info-desc"></p>
       <button id="bot-info-close" class="btn btn-primary">OK</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ÉCRAN JEUX DE CARTES PERSONNALISÉS ============ -->
+<section id="screen-decks" class="screen hidden">
+  <header class="decks-header">
+    <button id="btn-decks-back" class="btn" type="button">← Retour</button>
+    <div>
+      <div class="decks-kicker">Mode entraînement</div>
+      <h1 class="decks-title">Jeux de cartes personnalisés</h1>
+    </div>
+  </header>
+  <div class="decks-layout">
+    <aside class="decks-sidebar">
+      <section class="decks-sidebar-panel" aria-labelledby="decks-list-title">
+        <h2 id="decks-list-title">Mes decks</h2>
+        <div id="deck-list" class="deck-list"></div>
+        <button id="btn-deck-new" class="btn btn-primary" type="button">＋ Nouveau deck</button>
+      </section>
+      <section class="decks-sidebar-panel deck-games-panel" id="deck-games-panel" aria-labelledby="deck-games-title">
+        <h2 id="deck-games-title">Mini-jeux</h2>
+        <p class="decks-note">30 secondes par manche. Choisis un deck puis un jeu.</p>
+        <label class="deck-game-deck-field" for="mini-game-deck">Deck utilisé
+          <select id="mini-game-deck"></select>
+        </label>
+        <div class="deck-game-buttons">
+          <button id="btn-game-names" class="btn deck-game-btn" type="button">1 · Carte → nom</button>
+          <button id="btn-game-reverse" class="btn deck-game-btn" type="button">2 · Carte perso → carte</button>
+          <button id="btn-game-duel" class="btn deck-game-btn" type="button">3 · Duel à l'atout</button>
+        </div>
+        <p id="deck-games-message" class="deck-games-message hidden"></p>
+      </section>
+    </aside>
+    <main class="deck-editor" id="deck-editor">
+      <p id="deck-editor-empty" class="deck-editor-empty">Sélectionne un jeu ou crée-en un nouveau pour personnaliser les 32 cartes.</p>
+      <div id="deck-editor-body" class="hidden">
+        <div class="deck-editor-toolbar">
+          <label class="deck-name-field" for="deck-name-input">Nom du jeu
+            <input id="deck-name-input" type="text" maxlength="30" placeholder="Mon jeu">
+          </label>
+          <span id="deck-dirty" class="deck-dirty hidden">Non enregistré</span>
+          <button id="btn-deck-save" class="btn btn-primary" type="button">Enregistrer</button>
+          <button id="btn-deck-delete" class="btn deck-delete-btn" type="button">Supprimer</button>
+        </div>
+        <p class="deck-editor-hint">Pour chaque carte, remplace son nom par un prénom ou un mot et ajoute éventuellement une image. L'image et le nom gardent toujours la même taille et la même position sur toutes les cartes. Laisse les deux vides pour conserver la carte normale.</p>
+        <div id="deck-cards-grid" class="deck-cards-grid"></div>
+      </div>
+    </main>
+    <div class="deck-game-panel hidden" id="deck-game-panel">
+      <div class="deck-game-head">
+        <button id="btn-game-back" class="btn" type="button">← Retour à l'éditeur</button>
+        <div class="deck-game-stats">
+          <span id="deck-game-title" class="deck-game-title"></span>
+          <span class="deck-game-chip">⏱ <b id="deck-game-timer">30</b> s</span>
+          <span id="deck-game-score" class="deck-game-chip"></span>
+        </div>
+      </div>
+      <p id="deck-game-feedback" class="deck-game-feedback" aria-live="polite"></p>
+      <div id="deck-game-stage" class="deck-game-stage"></div>
+      <div id="deck-game-result" class="deck-game-result hidden">
+        <h2 id="deck-game-result-title"></h2>
+        <p id="deck-game-result-score"></p>
+        <div class="deck-game-result-actions">
+          <button id="btn-game-retry" class="btn btn-primary" type="button">Rejouer</button>
+          <button id="btn-game-result-back" class="btn" type="button">Retour</button>
+        </div>
+      </div>
     </div>
   </div>
 </section>
@@ -314,6 +398,10 @@
 
   <div id="donne-recap" class="overlay hidden">
     <div class="overlay-box" id="donne-recap-content"></div>
+  </div>
+
+  <div id="training-quiz" class="overlay interactive hidden" role="dialog" aria-modal="true" aria-labelledby="training-quiz-title">
+    <div class="overlay-box training-quiz-box" id="training-quiz-content"></div>
   </div>
 
   <div id="hand-review" class="overlay interactive hidden" role="dialog" aria-modal="true" aria-labelledby="hand-review-title">

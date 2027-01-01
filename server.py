@@ -216,6 +216,24 @@ def _emit_lobby_update(room):
             socketio.emit("lobby_update", room.lobby_state(sid), to=sid)
 
 
+def _emit_training_deck(room, to=None, broadcast=False):
+    """Diffuse les jeux de cartes personnalisés complets (images comprises).
+
+    Le lobby ne porte que leurs identifiants et noms ; les données complètes
+    voyagent à part pour ne pas alourdir chaque state_update.
+    """
+    with room.lock:
+        payload = {
+            "code": room.code,
+            "training_decks": room.training_decks_snapshot(),
+            "training_deck_id": room.training_deck_id,
+        }
+    if broadcast:
+        socketio.emit("training_deck_update", payload, room=room.code)
+    elif to is not None:
+        socketio.emit("training_deck_update", payload, to=to)
+
+
 def _seat_key(raw):
     if raw in (0, 1, 2, 3, "0", "1", "2", "3"):
         return int(raw)
@@ -323,6 +341,7 @@ def on_create_room(data):
     if visibility not in ("public", "private"):
         visibility = "public"
     room = rooms.create_room(visibility=visibility, created_by=name)
+    room.establish_owner(request.sid, _client_token(data))
     sio_join_room(room.code)
     with sid_lock:
         sid_info[request.sid] = {"code": room.code, "name": name,
@@ -366,6 +385,8 @@ def on_join_lobby(data):
     # connexion n'est pas encore expirée ; sans jeton, le prénom ne suffit
     # que si le siège est libre.
     token = _client_token(data)
+    # Le créateur retrouve son rôle de propriétaire avec le même jeton.
+    room.claim_owner(request.sid, token)
     seat_key = room.seat_of_sid(request.sid)
     if seat_key is None:
         room.reclaim_seat(request.sid, name, token, user_id=user_id)
@@ -385,6 +406,7 @@ def on_join_lobby(data):
             room.remove_spectator(request.sid)
 
     socketio.emit("lobby_joined", room.lobby_state(request.sid), to=request.sid)
+    _emit_training_deck(room, to=request.sid)
     _emit_lobby_update(room)
     if room.visibility == "public":
         socketio.emit("public_rooms", {"rooms": rooms.public_rooms()})
@@ -535,6 +557,47 @@ def on_set_training_mode(data):
     _emit_lobby_update(room)
 
 
+@socketio.on("set_training_decks")
+def on_set_training_decks(data):
+    """Le propriétaire téléverse ses jeux de cartes personnalisés dans le salon."""
+    room = rooms.get((data or {}).get("code"))
+    if not room:
+        return
+    if not room.set_training_decks((data or {}).get("decks"), actor_sid=request.sid):
+        message = ("Seul le créateur du salon peut modifier les jeux de cartes."
+                   if not room.is_owner(request.sid)
+                   else "Impossible de modifier les jeux de cartes pour le moment.")
+        socketio.emit("error_message", {"message": message}, to=request.sid)
+        _emit_training_deck(room, to=request.sid)
+        socketio.emit("lobby_update", room.lobby_state(request.sid), to=request.sid)
+        return
+    room.touch()
+    _emit_lobby_update(room)
+    _emit_training_deck(room, broadcast=True)
+
+
+@socketio.on("set_training_deck")
+def on_set_training_deck(data):
+    """Le salon choisit « Normal » ou l'un des jeux partagés (verrouillé en jeu)."""
+    room = rooms.get((data or {}).get("code"))
+    if not room:
+        return
+    if room.set_training_deck((data or {}).get("deck_id")):
+        room.touch()
+    _emit_lobby_update(room)
+
+
+@socketio.on("set_training_deck_hints")
+def on_set_training_deck_hints(data):
+    """Le salon affiche ou masque couleur/valeur sur les cartes personnalisées."""
+    room = rooms.get((data or {}).get("code"))
+    if not room:
+        return
+    if room.set_training_deck_hints((data or {}).get("training_deck_hints")):
+        room.touch()
+    _emit_lobby_update(room)
+
+
 @socketio.on("set_time_control")
 def on_set_time_control(data):
     """Le lobby choisit l'échiquier de temps : temps par coup et temps total."""
@@ -633,6 +696,7 @@ def on_request_state(data):
         declaration.deliver_pending(room)
     else:
         socketio.emit("lobby_update", room.lobby_state(request.sid), to=request.sid)
+    _emit_training_deck(room, to=request.sid)
 
 
 @socketio.on("export_game")
@@ -664,12 +728,62 @@ def on_dismiss_recap(data):
         room.game_session.dismiss_recap(seat)
 
 
+@socketio.on("replay_deal")
+def on_replay_deal(data):
+    """En mode entraînement, rejoue la dernière manche avec les mêmes cartes."""
+    room = rooms.get((data or {}).get("code"))
+    if not room or not room.game_session:
+        return
+    session = room.game_session
+    if (data or {}).get("game_id") not in (None, session.game_id):
+        return
+    seat = room.seat_of_sid(request.sid)
+    if seat in PLAYER_SEATS:
+        room.touch()
+        session.request_replay(seat)
+
+
+@socketio.on("training_quiz_answer")
+def on_training_quiz_answer(data):
+    """Réponse à une question du quiz d'entraînement (état privé du siège)."""
+    data = data or {}
+    room = rooms.get(data.get("code"))
+    if not room or not room.game_session:
+        return
+    session = room.game_session
+    if data.get("game_id") not in (None, session.game_id):
+        return
+    seat = room.seat_of_sid(request.sid)
+    if seat not in PLAYER_SEATS:
+        return
+    room.touch()
+    session.submit_quiz_answer(
+        seat, data.get("quiz_id"), data.get("question_id"), data.get("option"))
+
+
+@socketio.on("training_quiz_skip")
+def on_training_quiz_skip(data):
+    """Passe la question courante sans dévoiler la bonne réponse."""
+    data = data or {}
+    room = rooms.get(data.get("code"))
+    if not room or not room.game_session:
+        return
+    session = room.game_session
+    if data.get("game_id") not in (None, session.game_id):
+        return
+    seat = room.seat_of_sid(request.sid)
+    if seat in PLAYER_SEATS:
+        room.touch()
+        session.skip_quiz(seat, data.get("quiz_id"))
+
+
 @socketio.on("new_game")
 def on_new_game(data):
     room = rooms.get((data or {}).get("code"))
     if not room:
         return
     if room.game_session and room.game_session.finished:
+        room.game_session.stop()
         room.game_session = None
     _emit_lobby_update(room)
 
@@ -711,6 +825,7 @@ def on_disconnect():
             if seat.sid == request.sid:
                 seat.sid = None
         room.remove_spectator(request.sid)
+        room.release_owner(request.sid)
     # Redémarre l'horloge d'inactivité : si c'était le dernier humain, le
     # salon commence alors son compte à rebours de fermeture.
     room.touch()

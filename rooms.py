@@ -10,14 +10,97 @@ event Socket.IO en mode threading tourne dans son propre thread).
 from __future__ import annotations
 
 import random
+import re
 import string
 import threading
 import time
 
 from belote.bots import DEFAULT_BOT_ID, is_valid_bot, list_bots
+from belote.cards import Rank, Suit
 
 SEATS = (0, 1, 2, 3, "board")
 PLAYER_SEATS = (0, 1, 2, 3)
+
+# Jeux de cartes personnalisés (mode entraînement) : le propriétaire du salon
+# téléverse ses jeux, stockés dans le navigateur, pour que le salon puisse
+# choisir « Normal » ou l'un d'eux. Les données restent en mémoire du salon et
+# sont transmises à part des états de jeu (images comprises).
+CARD_IDS = frozenset(f"{rank.name}_{suit.name}" for rank in Rank for suit in Suit)
+MAX_CUSTOM_DECKS = 20
+MAX_DECK_NAME = 30
+MAX_CARD_NAME = 24
+MAX_DECK_IMAGE_CHARS = 30000
+_DECK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,48}$")
+_DECK_IMAGE_RE = re.compile(
+    r"^data:image/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$"
+)
+
+
+def _clean_deck_image(raw) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    value = raw.strip()
+    if not value or len(value) > MAX_DECK_IMAGE_CHARS:
+        return None
+    return value if _DECK_IMAGE_RE.match(value) else None
+
+
+def clean_custom_decks(raw) -> list[dict] | None:
+    """Valide et normalise les jeux envoyés par le propriétaire du salon.
+
+    Retourne None si la charge n'est pas une liste (refus global), sinon la
+    liste des jeux valides (les entrées invalides sont ignorées ou tronquées).
+    """
+    if not isinstance(raw, list):
+        return None
+    decks = []
+    seen_ids = set()
+    for item in raw:
+        if len(decks) >= MAX_CUSTOM_DECKS:
+            break
+        if not isinstance(item, dict):
+            continue
+        deck_id = item.get("id")
+        if not isinstance(deck_id, str):
+            continue
+        deck_id = deck_id.strip()
+        if not _DECK_ID_RE.match(deck_id) or deck_id in seen_ids:
+            continue
+        name = item.get("name")
+        if not isinstance(name, str):
+            continue
+        name = name.strip()[:MAX_DECK_NAME]
+        if not name:
+            continue
+        raw_cards = item.get("cards")
+        if not isinstance(raw_cards, dict):
+            continue
+        cards = {}
+        for card_id, raw_entry in raw_cards.items():
+            if card_id not in CARD_IDS or not isinstance(raw_entry, dict):
+                continue
+            card_name = raw_entry.get("name")
+            card_name = (card_name.strip()[:MAX_CARD_NAME]
+                         if isinstance(card_name, str) else "")
+            image = _clean_deck_image(raw_entry.get("image"))
+            if not card_name and not image:
+                continue
+            entry = {"name": card_name}
+            if image:
+                entry["image"] = image
+            cards[card_id] = entry
+        if not cards:
+            continue
+        seen_ids.add(deck_id)
+        decks.append({"id": deck_id, "name": name, "cards": cards})
+    return decks
+
+
+def _copy_deck(deck: dict) -> dict:
+    copied = {"id": deck["id"], "name": deck["name"], "cards": {}}
+    for card_id, entry in deck["cards"].items():
+        copied["cards"][card_id] = dict(entry)
+    return copied
 
 # Fermeture automatique d'un salon inactif, en secondes, mesurée depuis la
 # dernière interaction humaine (création, jonction, prise/quitus de siège,
@@ -85,6 +168,18 @@ class Room:
         # Mode entraînement : parties hors historique/classement, avec indice
         # de meilleure carte pour chaque joueur humain à son tour de jouer.
         self.training_mode = False
+        # Propriétaire du salon (créateur) : seul lui peut téléverser les jeux
+        # de cartes personnalisés. Le jeton d'onglet permet de retrouver ce
+        # rôle après rechargement/reconnexion malgré le changement de sid.
+        self.owner_sid: str | None = None
+        self.owner_token: str | None = None
+        # Jeux de cartes personnalisés du propriétaire, partagés dans le salon
+        # avec les autres membres. Le sélecteur vaut None pour « Normal ».
+        self.training_decks: list[dict] = []
+        self.training_deck_id: str | None = None
+        # Aide visuelle partagée du salon : afficher la couleur et la valeur
+        # d'origine dans les coins des cartes personnalisées.
+        self.training_deck_hints = False
         # Échiquier de temps choisi dans le salon, en secondes (0 = illimité).
         # Décompté uniquement pendant la réflexion des joueurs humains.
         self.move_time_limit = 0
@@ -170,6 +265,94 @@ class Room:
                 return False  # partie en cours : réglages verrouillés
             self.training_mode = enabled
             return True
+
+    def establish_owner(self, sid: str, token: str | None = None) -> None:
+        """Mémorise le créateur du salon et son jeton d'onglet."""
+        with self.lock:
+            self.owner_sid = sid
+            self.owner_token = token or None
+
+    def claim_owner(self, sid: str, token: str | None) -> bool:
+        """Rend le rôle de propriétaire à la même session d'onglet (reconnexion)."""
+        if not token:
+            return False
+        with self.lock:
+            if self.owner_token and token == self.owner_token:
+                self.owner_sid = sid
+                return True
+            return False
+
+    def release_owner(self, sid: str) -> None:
+        """Détache le sid propriétaire à la déconnexion, sans oublier son jeton."""
+        with self.lock:
+            if self.owner_sid == sid:
+                self.owner_sid = None
+
+    def is_owner(self, sid: str | None) -> bool:
+        with self.lock:
+            return sid is not None and self.owner_sid == sid
+
+    def set_training_decks(self, raw_decks, actor_sid: str | None = None) -> bool:
+        """Remplace les jeux de cartes partagés du salon (propriétaire seul)."""
+        with self.lock:
+            if actor_sid is not None and self.owner_sid != actor_sid:
+                return False
+            if self.game_session is not None and not self.game_session.finished:
+                return False  # partie en cours : réglages verrouillés
+            cleaned = clean_custom_decks(raw_decks)
+            if cleaned is None:
+                return False
+            self.training_decks = cleaned
+            if self.training_deck_id not in {deck["id"] for deck in cleaned}:
+                self.training_deck_id = None
+            return True
+
+    def set_training_deck(self, deck_id) -> bool:
+        """Choisit le jeu affiché dans le salon (None = cartes normales)."""
+        with self.lock:
+            if self.game_session is not None and not self.game_session.finished:
+                return False  # partie en cours : réglages verrouillés
+            if deck_id in (None, ""):
+                self.training_deck_id = None
+                return True
+            if not isinstance(deck_id, str):
+                return False
+            normalized = deck_id.strip()
+            if not normalized:
+                self.training_deck_id = None
+                return True
+            if normalized not in {deck["id"] for deck in self.training_decks}:
+                return False
+            self.training_deck_id = normalized
+            return True
+
+    def set_training_deck_hints(self, value) -> bool:
+        """Affiche ou masque les indices couleur/valeur des cartes personnalisées."""
+        if isinstance(value, bool):
+            enabled = value
+        elif value in (0, 1):
+            enabled = bool(value)
+        else:
+            return False
+        with self.lock:
+            if self.game_session is not None and not self.game_session.finished:
+                return False  # partie en cours : réglages verrouillés
+            self.training_deck_hints = enabled
+            return True
+
+    def training_deck_snapshot(self) -> dict | None:
+        """Copie du jeu sélectionné, ou None pour les cartes normales."""
+        with self.lock:
+            if not self.training_deck_id:
+                return None
+            for deck in self.training_decks:
+                if deck["id"] == self.training_deck_id:
+                    return _copy_deck(deck)
+            return None
+
+    def training_decks_snapshot(self) -> list[dict]:
+        with self.lock:
+            return [_copy_deck(deck) for deck in self.training_decks]
 
     def set_time_control(self, move_seconds, total_seconds) -> bool:
         """Choisit l'échiquier de temps du salon, avant le démarrage de la partie.
@@ -299,6 +482,13 @@ class Room:
                 "target_score": self.target_score,
                 "target_score_presets": list(TARGET_SCORE_PRESETS),
                 "training_mode": self.training_mode,
+                "training_decks": [
+                    {"id": deck["id"], "name": deck["name"]}
+                    for deck in self.training_decks
+                ],
+                "training_deck_id": self.training_deck_id,
+                "training_deck_hints": self.training_deck_hints,
+                "is_owner": viewer_sid is not None and self.owner_sid == viewer_sid,
                 "move_time_limit": self.move_time_limit,
                 "total_time_limit": self.total_time_limit,
                 "move_time_presets": list(MOVE_TIME_PRESETS),

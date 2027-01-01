@@ -31,6 +31,8 @@ from belote.game import DonneLog, Game
 from belote.player import Player
 from belote.scoring import (compute_donne_score, find_belotes, belote_points_by_team,
                             BELOTE_BONUS, DIX_DE_DER_CAPOT, DIX_DE_DER_NORMAL)
+from belote.training_quiz import (CATEGORY_LABELS, QuizSnapshot, build_quiz,
+                                  is_quiz_checkpoint)
 from belote.trick import TrickState, team_of
 
 from extensions import socketio
@@ -123,7 +125,13 @@ class NetworkGame(Game):
     def play_one_donne(self) -> DonneLog:
         if self.finished:
             raise ValueError("La partie est déjà terminée.")
-        log = self._play_network_donne(self.dealer)
+        replay = self.session._take_replay_deal()
+        if replay is not None:
+            dealer, fixed_hands = replay
+            self.dealer = dealer
+            log = self._play_network_donne(dealer, fixed_hands=fixed_hands)
+        else:
+            log = self._play_network_donne(self.dealer)
         self.donne_logs.append(log)
         if not log.annulee:
             for team, pts in log.result.final_scores.items():
@@ -143,7 +151,7 @@ class NetworkGame(Game):
         self.dealer = (self.dealer + 1) % 4
         return log
 
-    def _play_network_donne(self, dealer: int) -> DonneLog:
+    def _play_network_donne(self, dealer: int, fixed_hands=None) -> DonneLog:
         ctx = self.session.ctx
         rng = self.rng
         redealing = ctx.phase == "donne_annulee"
@@ -159,15 +167,21 @@ class NetworkGame(Game):
         self.session.arm_fallback_bots()
         self.session.notify_players("notify_donne_start")
 
-        deck = cut_deck(new_shuffled_deck(rng), rng)
-        # Distribution en commençant par le voisin de droite du donneur,
-        # dans le sens anti-horaire (index croissant, modulo).
-        starting_player = (dealer + 1) % 4
-        hands = deal(deck, starting_player)
+        if fixed_hands is not None:
+            # Rejeu d'une manche en mode entraînement : mêmes cartes, même donneur.
+            hands = {p: list(cards) for p, cards in fixed_hands.items()}
+        else:
+            deck = cut_deck(new_shuffled_deck(rng), rng)
+            # Distribution en commençant par le voisin de droite du donneur,
+            # dans le sens anti-horaire (index croissant, modulo).
+            starting_player = (dealer + 1) % 4
+            hands = deal(deck, starting_player)
         initial_hands = {p: list(h) for p, h in hands.items()}
 
         ctx.dealer = dealer
-        ctx.donne_number = len(self.donne_logs) + 1
+        # Numéro monotone, même lorsqu'une manche rejouée remplace la précédente
+        # dans l'historique de la partie.
+        ctx.donne_number = max(ctx.donne_number, len(self.donne_logs)) + 1
         ctx.hands = {p: list(h) for p, h in hands.items()}
         ctx.hand_suit_orders = {p: [] for p in PLAYER_SEATS}
         ctx.phase = "dealing" if redealing else "bidding"
@@ -343,6 +357,14 @@ class NetworkGame(Game):
             self.session.sleep(random.uniform(*TRICK_COLLECT_PAUSE_RANGE) +
                                (LAST_TRICK_EXTRA_PAUSE if last_trick else 0))
 
+            # Quiz d'entraînement : pause entre deux plis, après le ramassage
+            # du pli et avant le suivant, à partir du 3e pli. Aucun temps de
+            # joueur ne court ici.
+            if (self.session.training_mode and not last_trick
+                    and not self.session._stop
+                    and self.session.is_training_quiz_checkpoint(len(log.tricks))):
+                self.session.run_training_quiz_checkpoint(hands, log, contract)
+
             leader = winner
 
         capot_team = 0 if tricks_won_by_team[0] == 8 else (1 if tricks_won_by_team[1] == 8 else None)
@@ -387,6 +409,11 @@ class GameSession:
         self._recap_closed = threading.Event()
         self._recap_pending_seats = set()
         self._recap_accepting = False
+        # Mode entraînement : rejouer la manche avec les mêmes cartes.
+        self._at_recap = False
+        self._replay_requested = False
+        self._replay_deal = None
+        self._final_broadcasted = False
         # Toute diffusion est sérialisée et numérotée : même si un gestionnaire
         # Socket.IO (reconnexion, dernier « Prêt »…) et le thread de jeu
         # diffusent en même temps, le client peut ignorer un état plus ancien
@@ -400,6 +427,14 @@ class GameSession:
         self._hint_generation = 0
         self._hint_status = "none"
         self._hint_cards: list[str] = []
+        # Quiz QCM du mode entraînement : état privé par siège à chaque pli
+        # à partir du 3e. Les réponses restent confidentielles et ne sont
+        # dévoilées qu'au bilan de fin de partie (_quiz_history).
+        self._quiz: dict | None = None
+        self._quiz_done = threading.Event()
+        self._quiz_history: dict[int, list[dict]] = {
+            seat: [] for seat in PLAYER_SEATS
+        }
 
         # Réglages figés au démarrage : échiquier de temps (secondes, 0 =
         # illimité) et choix de bots — priorité à l'argument explicite, sinon
@@ -414,6 +449,12 @@ class GameSession:
             self.move_time_limit = int(room.move_time_limit or 0)
             self.total_time_limit = int(room.total_time_limit or 0)
             self.training_mode = bool(room.training_mode)
+            # Jeu de cartes personnalisé figé au démarrage, uniquement en
+            # mode entraînement ; sinon les cartes normales sont utilisées.
+            self.training_deck = (room.training_deck_snapshot()
+                                  if self.training_mode else None)
+            self.training_deck_hints = bool(
+                self.training_deck and room.training_deck_hints)
         if self.total_time_limit:
             self._clocks = {p: float(self.total_time_limit) for p in PLAYER_SEATS}
         if bot_ids:
@@ -468,15 +509,26 @@ class GameSession:
 
     def run(self):
         try:
-            while not self.game.finished and not self._stop:
+            while not self._stop:
+                if self._replay_requested:
+                    self._apply_replay()
+                if self.game.finished:
+                    break
                 log = self.game.play_one_donne()
                 if self._stop:
                     break
-                if log.result is not None and not self.game.finished:
-                    # Seules les donnes intermédiaires attendent « continuer ».
-                    # Le récapitulatif final reste affiché jusqu'au retour au salon.
-                    self._wait_for_recap()
-                    self._recap_closed.clear()
+                if log.result is None:
+                    continue
+                if self.game.finished:
+                    # Récapitulatif final : en entraînement, il reste ouvert
+                    # pour permettre de rejouer la manche ou de retourner au salon.
+                    if (self.training_mode and self._has_human_seat()
+                            and self._wait_for_training_final()):
+                        continue
+                    break
+                # Seules les donnes intermédiaires attendent « continuer ».
+                self._wait_for_recap()
+                self._recap_closed.clear()
         except Exception as exc:  # ne doit jamais planter le thread silencieusement
             self.ctx.phase = "error"
             self.ctx.error_message = str(exc)
@@ -486,13 +538,108 @@ class GameSession:
             self.finished = self.game.finished
             self.winner_team = self.game.winner_team
             if self.finished:
-                self.ctx.phase = "game_end"
-                self.broadcast()
+                if not self._final_broadcasted:
+                    self.ctx.phase = "game_end"
+                    self.broadcast()
+                    self._final_broadcasted = True
                 offer_declaration(self)  # temporaire : voir declaration.py
 
     def stop(self):
         self._stop = True
         self._recap_closed.set()
+        self._quiz_done.set()
+
+    # --- Mode entraînement : rejouer la manche ----------------------------
+
+    def _has_human_seat(self) -> bool:
+        with self.room.lock:
+            return any(self.room.seats[seat].occupied for seat in PLAYER_SEATS)
+
+    def _wait_for_training_final(self) -> bool:
+        """Attend « Rejouer la manche » ou « Retour au salon » sur le bilan final.
+
+        Retourne True si le thread de jeu doit enchaîner sur le rejeu.
+        """
+        with self._lock:
+            self.finished = True
+            self.winner_team = self.game.winner_team
+            self._at_recap = True
+            self._recap_accepting = False
+            self._recap_pending_seats.clear()
+            self._replay_requested = False
+            self._recap_closed.clear()
+        self.ctx.phase = "game_end"
+        self.broadcast()
+        self._final_broadcasted = True
+        self._recap_closed.wait()
+        with self._lock:
+            self._at_recap = False
+            return bool(self._replay_requested and not self._stop)
+
+    def request_replay(self, seat) -> bool:
+        """Demande, en entraînement, de rejouer la dernière manche à l'identique."""
+        if not self.training_mode or seat not in PLAYER_SEATS:
+            return False
+        with self.room.lock:
+            if not self.room.seats[seat].occupied:
+                return False
+        with self._lock:
+            if self._stop or not self._at_recap or not self.game.donne_logs:
+                return False
+            phase = self.ctx.phase
+            # À la fin de la partie, attendre d'être réellement sur le bilan
+            # final (game_end) plutôt que sur l'état donne_end transitoire que
+            # le thread de jeu remplace aussitôt par _wait_for_training_final.
+            if phase == "donne_end":
+                if self.game.finished:
+                    return False
+            elif phase != "game_end":
+                return False
+            if self.game.donne_logs[-1].result is None:
+                return False
+            self._replay_requested = True
+            self._at_recap = False
+            self._recap_accepting = False
+            self._recap_pending_seats.clear()
+            self._recap_closed.set()
+        return True
+
+    def _apply_replay(self):
+        """Annule le score et la trace de la dernière manche avant de la rejouer."""
+        with self._lock:
+            if not self.game.donne_logs:
+                self._replay_requested = False
+                return
+            last_donne_number = self.ctx.donne_number
+            last = self.game.donne_logs.pop()
+            # Les questions de la manche annulée disparaissent aussi du bilan.
+            for seat, entries in self._quiz_history.items():
+                self._quiz_history[seat] = [
+                    entry for entry in entries
+                    if entry.get("deal_number") != last_donne_number
+                ]
+            if last.result is not None:
+                for team, pts in last.result.final_scores.items():
+                    self.game.cumulative_scores[team] -= pts
+            if self._export_deals:
+                self._export_deals.pop()
+            self.game.finished = False
+            self.game.winner_team = None
+            self.finished = False
+            self.winner_team = None
+            self._final_broadcasted = False
+            self._replay_deal = (
+                last.dealer,
+                {p: list(cards) for p, cards in last.initial_hands.items()},
+            )
+            self._replay_requested = False
+        self._invalidate_training_hint()
+
+    def _take_replay_deal(self):
+        with self._lock:
+            deal = self._replay_deal
+            self._replay_deal = None
+            return deal
 
     def accepts_takeovers(self) -> bool:
         """Vrai uniquement entre deux donnes : une donne en cours ne s'interrompt pas."""
@@ -525,6 +672,7 @@ class GameSession:
         with self._lock:
             self._recap_pending_seats.clear()
             self._recap_accepting = False
+            self._at_recap = False
 
     def prepare_recap(self):
         with self.room.lock:
@@ -538,6 +686,8 @@ class GameSession:
         with self._lock:
             self._recap_pending_seats = pending
             self._recap_accepting = bool(pending)
+            self._at_recap = bool(pending)
+            self._recap_closed.clear()
             if not pending:
                 self._recap_closed.set()
 
@@ -565,6 +715,7 @@ class GameSession:
                 # complet de la donne suivante. Ne jamais rediffuser ici un
                 # état donne_end (main vide) qui pourrait arriver après elle.
                 self._recap_accepting = False
+                self._at_recap = False
                 self._recap_closed.set()
         if not all_ready:
             # Prévenir les autres joueurs du changement d'état de ce siège.
@@ -724,6 +875,221 @@ class GameSession:
             status = self._hint_status
             cards = list(self._hint_cards) if status == "ready" else []
         return {"status": status, "cards": cards}
+
+    # --- Mode entraînement : quiz QCM ---------------------------------------
+
+    def is_training_quiz_checkpoint(self, tricks_played: int) -> bool:
+        """Vrai après chacun des plis 3 à 7 (une question par pli au minimum)."""
+        return is_quiz_checkpoint(tricks_played)
+
+    def _quiz_human_seats(self) -> list[int]:
+        return [seat for seat in PLAYER_SEATS
+                if isinstance(self.players.get(seat), NetworkPlayer)]
+
+    @staticmethod
+    def _public_quiz_question(question) -> dict:
+        """Partie d'une question visible avant la réponse (sans solution)."""
+        return {
+            "id": question.id,
+            "category": question.category,
+            "category_label": CATEGORY_LABELS.get(question.category, question.category),
+            "prompt": question.prompt,
+            "options": [{"key": option.key, "label": option.label}
+                        for option in question.options],
+        }
+
+    @staticmethod
+    def _quiz_summary_item(question, record) -> dict:
+        option_key = record.get("option_key")
+        skipped = bool(record.get("skipped"))
+        is_correct = bool(record.get("correct"))
+        return {
+            "id": question.id,
+            "category": question.category,
+            "category_label": CATEGORY_LABELS.get(
+                question.category, question.category),
+            "prompt": question.prompt,
+            "your_answer": (
+                question.option_label(option_key) if option_key else None
+            ),
+            "skipped": skipped,
+            "correct": is_correct,
+            "correct_answer": " / ".join(question.correct_labels()),
+            "explanation": question.explanation,
+        }
+
+    def run_training_quiz_checkpoint(self, hands, log, contract):
+        """Pause le fil de jeu jusqu'aux réponses ou au passage de chaque humain."""
+        if not self.training_mode:
+            return
+        seats = self._quiz_human_seats()
+        if not seats:
+            return
+        snapshot_hands = {
+            seat: tuple(hands.get(seat, ())) for seat in PLAYER_SEATS
+        }
+        tricks = tuple(tuple(trick) for trick in log.tricks)
+        winners = tuple(log.trick_winners)
+        announcements = tuple(dict(entry) for entry in self.ctx.belote_announcements)
+        checkpoint = len(log.tricks)
+        quiz_seats = {}
+        for seat in seats:
+            snapshot = QuizSnapshot(
+                viewer=seat,
+                hands=snapshot_hands,
+                tricks=tricks,
+                trick_winners=winners,
+                atout=contract.suit,
+                checkpoint=checkpoint,
+                donne_number=self.ctx.donne_number,
+                belote_announcements=announcements,
+            )
+            questions = build_quiz(snapshot)
+            if not questions:
+                continue
+            quiz_seats[seat] = {
+                "questions": questions,
+                "index": 0,
+                "records": [None] * len(questions),
+                "finished": False,
+                "donne_number": self.ctx.donne_number,
+                "trick": checkpoint,
+            }
+        if not quiz_seats:
+            return
+        quiz_id = uuid.uuid4().hex
+        with self._lock:
+            self._quiz = {
+                "id": quiz_id,
+                "seats": quiz_seats,
+                "remaining": set(quiz_seats),
+            }
+            self._quiz_done.clear()
+        # Le pli vient d'être ramassé : aucun tour de carte ni horloge active.
+        self.ctx.waiting_seat = None
+        self.ctx.waiting_kind = None
+        self.ctx.pending_legal_cards = None
+        self.ctx.turn_deadline = None
+        self._invalidate_training_hint()
+        self.broadcast()
+        while not self._stop:
+            with self._lock:
+                if self._quiz is None:
+                    break
+            self._quiz_done.wait(0.2)
+        with self._lock:
+            self._quiz = None
+
+    def _training_quiz_payload(self, seat: int):
+        """Question privée du siège, sans jamais révéler la bonne réponse."""
+        with self._lock:
+            quiz = self._quiz
+            if not quiz:
+                return None
+            state = quiz["seats"].get(seat)
+            if state is None or state["finished"]:
+                return None
+            quiz_id = quiz["id"]
+            questions = state["questions"]
+            index = state["index"]
+            question = questions[index]
+            total = len(questions)
+            deal_number = state["donne_number"]
+            trick = state["trick"]
+        return {
+            "quiz_id": quiz_id,
+            "stage": "question",
+            "index": min(index + 1, total),
+            "total": total,
+            "deal_number": deal_number,
+            "trick": trick,
+            "question": self._public_quiz_question(question),
+        }
+
+    def _record_quiz_result_locked(self, seat, quiz, state, question, record):
+        """Enregistre une réponse ou un passage et passe à la suite sans corriger."""
+        index = state["index"]
+        state["records"][index] = record
+        entry = self._quiz_summary_item(question, record)
+        entry["deal_number"] = state["donne_number"]
+        entry["trick"] = state["trick"]
+        self._quiz_history.setdefault(seat, []).append(entry)
+        if index + 1 < len(state["questions"]):
+            state["index"] = index + 1
+            return
+        state["finished"] = True
+        quiz["remaining"].discard(seat)
+        if not quiz["remaining"]:
+            self._quiz = None
+            self._quiz_done.set()
+
+    def submit_quiz_answer(self, seat, quiz_id, question_id, option_key) -> bool:
+        with self._lock:
+            quiz = self._quiz
+            if not quiz or quiz["id"] != quiz_id:
+                return False
+            state = quiz["seats"].get(seat)
+            if state is None or state["finished"]:
+                return False
+            question = state["questions"][state["index"]]
+            if question.id != question_id:
+                return False
+            if option_key not in {option.key for option in question.options}:
+                return False
+            self._record_quiz_result_locked(seat, quiz, state, question, {
+                "option_key": option_key,
+                "correct": question.is_correct(option_key),
+                "skipped": False,
+            })
+        self.broadcast()
+        return True
+
+    def skip_quiz(self, seat, quiz_id) -> bool:
+        """Passe la question courante sans afficher la réponse ; le jeu continue."""
+        with self._lock:
+            quiz = self._quiz
+            if not quiz or quiz["id"] != quiz_id:
+                return False
+            state = quiz["seats"].get(seat)
+            if state is None or state["finished"]:
+                return False
+            question = state["questions"][state["index"]]
+            self._record_quiz_result_locked(seat, quiz, state, question, {
+                "option_key": None,
+                "correct": False,
+                "skipped": True,
+            })
+        self.broadcast()
+        return True
+
+    def _training_quiz_recap_payload(self, seat: int):
+        """Bilan cumulé du quiz, révélé uniquement à la fin de la partie."""
+        if not self.training_mode or self.ctx.phase != "game_end":
+            return None
+        if not isinstance(self.players.get(seat), NetworkPlayer):
+            return None
+        with self._lock:
+            history = [dict(entry) for entry in self._quiz_history.get(seat, [])]
+        if not history:
+            return None
+        correct_count = answered_count = skipped_count = 0
+        for entry in history:
+            if entry.get("skipped"):
+                skipped_count += 1
+            else:
+                answered_count += 1
+                if entry.get("correct"):
+                    correct_count += 1
+        return {
+            "items": history,
+            "score": {
+                "correct": correct_count,
+                "answered": answered_count,
+                "skipped": skipped_count,
+                "total": len(history),
+            },
+            "total": len(history),
+        }
 
     def arm_fallback_bots(self):
         """Prépare, pour chaque siège humain, le bot de secours du temps par coup.
@@ -1058,6 +1424,8 @@ class GameSession:
             "donne_number": ctx.donne_number,
             "target_score": self.game.target_score,
             "training_mode": self.training_mode,
+            "training_deck_id": self.training_deck["id"] if self.training_deck else None,
+            "training_deck_hints": self.training_deck_hints,
             "cumulative_scores": {
                 "0": self.game.cumulative_scores.get(0, 0),
                 "1": self.game.cumulative_scores.get(1, 0),
@@ -1152,6 +1520,12 @@ class GameSession:
         hint = self._training_hint_payload(seat, your_turn)
         if hint is not None:
             payload["training_hint"] = hint
+        quiz = self._training_quiz_payload(seat)
+        if quiz is not None:
+            payload["training_quiz"] = quiz
+        quiz_recap = self._training_quiz_recap_payload(seat)
+        if quiz_recap is not None:
+            payload["training_quiz_recap"] = quiz_recap
         return payload
 
     def broadcast(self):
