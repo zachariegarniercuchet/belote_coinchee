@@ -39,6 +39,15 @@ En défense, les défausses servent à charger les points sans message d'appel.
 À TA en défense, une entame revient en priorité dans la dernière couleur
 annoncée par le partenaire et encore jouable : maître détenu, sinon petite
 carte pour lui donner la main.
+À une couleur en défense, sur un contrat chiffré, si Brooklyn v5 détient
+un atout maître et davantage d'atouts que les adversaires ne peuvent encore
+en posséder, une coupe conserve ce maître lorsqu'un autre atout légal gagne
+actuellement. Parmi ces autres gagnants, préférer un gagnant jugé sûr, puis
+les points à encaisser : ne pas dépenser J avec A–10–8 et le 9 encore dehors
+pour retrouver ensuite A–10 exposés. Le compte utilise uniquement les cartes
+jouées, les coupes franches et les localisations publiques de belote.
+Les coupes forcées, l'atout demandé, l'attaque, SA/TA et v1/v2/v3/v4 gardent
+leur traitement.
 À SA, si les vides publics localisent les cartes extérieures d'une couleur
 chez un seul adversaire, abandonner une purge perdante qui n'affranchit aucun nouveau
 maître lorsqu'une autre couleur permet de chercher le partenaire. Une vraie

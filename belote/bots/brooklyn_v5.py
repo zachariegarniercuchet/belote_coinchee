@@ -87,6 +87,34 @@ class BrooklynBotV5(BrooklynBotV4):
             return None
         return top
 
+    def _defensive_cut(self, hand, trick, legal):
+        """Keep a master with spare trump length; bank a threatened lower card."""
+        atout = trick.atout
+        if (not self.is_defending or self.contract.is_capot
+                or not isinstance(atout, Suit) or not trick.plays
+                or trick.plays[0][1].suit == atout
+                or trick_winner(trick.plays, atout) == partner_of(self.player_id)):
+            return None
+        trumps = [c for c in hand if c.suit == atout]
+        winners = [c for c in legal if c.suit == atout
+                   and self._hypo_winner(trick, c) == self.player_id]
+        if not any(self._is_master(c, atout, trick) for c in winners):
+            return None
+        voids = self._known_voids(trick)
+        opponents = [p for p in range(4) if team_of(p) != team_of(self.player_id)
+                     and atout not in voids[p]]
+        outside = [rank for rank in self._unknown_ranks(atout, hand, trick)
+                   if any(self.known_card_owner(Card(rank, atout)) in (None, p) for p in opponents)]
+        if not outside or len(trumps) <= len(outside):
+            return None
+        lower = [c for c in winners if not self._is_master(c, atout, trick)]
+        if not lower:
+            return None
+        # A majority of remaining trumps lets us keep control after an overcut.
+        # Spending the master first can expose A/10 to the missing nine later.
+        safe = [c for c in lower if self._reasonably_safe(hand, trick, c)]
+        return max(safe or lower, key=lambda c: (c.points(atout), -c.atout_strength_index()))
+
     def _bank_partner_points(self, hand, trick, legal):
         """Last defender: bank vulnerable points, including by overtaking."""
         atout = trick.atout
@@ -157,6 +185,9 @@ class BrooklynBotV5(BrooklynBotV4):
             charge = self._bank_short_trumps(hand, trick, legal_cards)
             if charge is not None:
                 return charge
+        cut = self._defensive_cut(hand, trick, legal_cards)
+        if cut is not None:
+            return cut
         if not trick.plays and trick.atout is ContractMode.SANS_ATOUT:
             if len(hand) == 2:
                 isolated_masters = [c for c in legal_cards
